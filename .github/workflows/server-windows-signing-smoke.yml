@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-signing-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   sign:
     name: Build and sign on Windows runner
@@ -30,6 +34,17 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+            $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+            if (-not $winget) { throw 'git and winget are missing' }
+            & $winget.Source install --id Git.Git --exact --source winget --silent --accept-package-agreements --accept-source-agreements
+            if ($LASTEXITCODE -notin @(0, 3010)) { throw "Git installation failed with exit code $LASTEXITCODE" }
+            $gitPath = 'C:\Program Files\Git\cmd'
+            if (Test-Path -LiteralPath $gitPath) {
+              Add-Content -LiteralPath $env:GITHUB_PATH -Value $gitPath
+              $env:PATH = "$gitPath;$env:PATH"
+            }
+          }
           if (-not (Test-Path -LiteralPath 'C:\flint-runtime\bin\ffmpeg.exe')) { throw 'FFmpeg runtime is missing' }
           if (-not (Test-Path -LiteralPath 'C:\flint-runtime\LICENSE')) { throw 'FFmpeg license is missing' }
           if (-not (Get-Command rustup.exe -ErrorAction SilentlyContinue)) { throw 'rustup is missing' }

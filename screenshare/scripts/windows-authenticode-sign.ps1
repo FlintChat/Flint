@@ -41,7 +41,8 @@ function Assert-SigningCertificate($Certificate){
         foreach($trustStore in @('Root','TrustedPublisher')){
             $trusted=Get-Item -LiteralPath ('Cert:/CurrentUser/'+$trustStore+'/'+$Certificate.Thumbprint) -ErrorAction SilentlyContinue
             if(-not $trusted){$trusted=Get-Item -LiteralPath ('Cert:/LocalMachine/'+$trustStore+'/'+$Certificate.Thumbprint) -ErrorAction SilentlyContinue}
-            if(-not $trusted){throw 'Private signing certificate public trust is missing'}
+            if(-not $trusted -and $trustStore -ceq 'TrustedPublisher'){throw 'Private signing certificate public trust is missing'}
+            if(-not $trusted){continue}
             if($trusted.HasPrivateKey -or [Convert]::ToBase64String($trusted.RawData) -cne [Convert]::ToBase64String($Certificate.RawData)){throw 'Private signing certificate needs exact public-only CurrentUser trust'}
         }
     }

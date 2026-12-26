@@ -17,24 +17,24 @@ git -C "$repo_root" worktree add --detach "$worktree" "$sha"
 trap 'git -C "$repo_root" worktree remove --force "$worktree" >/dev/null 2>&1 || true' EXIT
 live_version=$(curl --fail --silent --show-error https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
 live_code=$(curl --fail --silent --show-error https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version_code"])')
-read -r version code < <(python3 - "$worktree/screenshare/android/kotlin/gradle.properties" "$live_version" "$live_code" <<'PY'
+read -r version code < <(python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$live_version" "$live_code" <<'PY'
 import re, sys
 from pathlib import Path
 path, live, live_code = sys.argv[1:]
 raw = Path(path).read_text()
-source = re.search(r"^flintVersionName=(\d+\.\d+\.\d+)$", raw, re.M).group(1)
-source_code = int(re.search(r"^flintVersionCode=(\d+)$", raw, re.M).group(1))
+source = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"\s*$', raw, re.M).group(1)
+source_code = int(re.search(r'^\s*versionCode\s*=\s*(\d+)\s*$', raw, re.M).group(1))
 def v(s): return tuple(map(int, s.split('.')))
 base = max(v(source), v(live))
 print(f"{base[0]}.{base[1]}.{base[2] + 1}", max(source_code, int(live_code)) + 1)
 PY
 )
-python3 - "$worktree/screenshare/android/kotlin/gradle.properties" "$version" "$code" <<'PY'
+python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$version" "$code" <<'PY'
 import pathlib, re, sys
 path, version, code = sys.argv[1:]
 raw = pathlib.Path(path).read_text()
-raw = re.sub(r"^flintVersionName=.*$", f"flintVersionName={version}", raw, flags=re.M)
-raw = re.sub(r"^flintVersionCode=.*$", f"flintVersionCode={code}", raw, flags=re.M)
+raw = re.sub(r'^(\s*versionName\s*=\s*")[^"]+("\s*)$', rf'\g<1>{version}\g<2>', raw, flags=re.M)
+raw = re.sub(r'^(\s*versionCode\s*=\s*)\d+(\s*)$', rf'\g<1>{code}\g<2>', raw, flags=re.M)
 pathlib.Path(path).write_text(raw)
 PY
 mkdir -p "$output"

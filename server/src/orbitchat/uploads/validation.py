@@ -124,7 +124,9 @@ class AvatarDecodeReader(io.BufferedIOBase):
         self.remaining = width * height * 8 + 2 * 1024 * 1024
 
     def read(self, size: int | None = -1) -> bytes:
-        if size is None or size < 0 or size > min(self.remaining, 1024 * 1024):
+        if size is None or size < 0:
+            size = self.remaining
+        if size > min(self.remaining, 1024 * 1024) and size != self.remaining:
             raise ValueError("avatar decoder read budget exceeded")
         data = self.source.read(size)
         self.remaining -= len(data)

@@ -214,9 +214,7 @@ def validate_claim(
         "image/jpeg",
         "image/webp",
     }:
-        raise UploadValidationError(
-            "avatar_mime_not_allowed", "Avatars must be PNG, JPEG, or WebP"
-        )
+        raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG, JPEG, or WebP")
     if suffix and suffix not in MIME_EXTENSIONS[normalized_type]:
         raise UploadValidationError(
             "extension_mismatch", "Filename extension does not match the claimed file type"

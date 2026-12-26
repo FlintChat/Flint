@@ -64,6 +64,6 @@ jobs:
           remote="$FLINT_SERVER_USER@$FLINT_SERVER_HOST"
           sha='${{ inputs.sha || github.sha }}'
           printf 'Installing remote updater for %s\n' "$sha"
-          ssh "${ssh_opts[@]}" "$remote" 'install -d -m 755 /opt/flint && install -d -m 750 /opt/flint-update-state'
-          scp "${ssh_opts[@]}" deploy/flint-server-update.sh "$remote:/opt/flint-server-update.sh"
-          ssh "${ssh_opts[@]}" "$remote" "chmod 750 /opt/flint-server-update.sh && /opt/flint-server-update.sh --repo-root /opt/flint --repo-url '$FLINT_SERVER_REPO' --ref '$FLINT_SERVER_REF' --sha '$sha' --build-backend"
+          ssh "${ssh_opts[@]}" "$remote" 'install -d -m 755 /home/scr/flint && install -d -m 750 /home/scr/flint-update-state'
+          scp "${ssh_opts[@]}" deploy/flint-server-update.sh "$remote:/home/scr/flint-server-update.sh"
+          ssh "${ssh_opts[@]}" "$remote" "chmod 750 /home/scr/flint-server-update.sh && /home/scr/flint-server-update.sh --repo-root /home/scr/flint --repo-url '$FLINT_SERVER_REPO' --ref '$FLINT_SERVER_REF' --sha '$sha' --build-backend"

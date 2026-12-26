@@ -55,7 +55,7 @@ See [runner setup](../.github/RELEASE-RUNNERS.md).
 
 `.github/workflows/server-auto-update.yml` sends the checked-in remote updater
 to the pinned `technolutions` SSH destination. The server fetches the exact
-commit into `/opt/flint`, refuses to overwrite a dirty checkout, and builds an
+commit into `/home/scr/flint`, refuses to overwrite a dirty checkout, and builds an
 immutable `orbitchat-api:<sha>` image from the server's Docker cache. The
 workflow never stores or transmits a password and never runs as root. Configure
 `FLINT_SERVER_HOST`, `FLINT_SERVER_USER`, `FLINT_SERVER_SSH_KEY`, and

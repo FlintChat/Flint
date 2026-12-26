@@ -5,7 +5,7 @@ set -euo pipefail
 # This script deliberately does not restart production services. A separate,
 # reviewed activation step can consume the immutable image tag it reports.
 
-repo_root=/opt/flint
+repo_root=/home/scr/flint
 repo_url=https://github.com/socir9/Flint.git
 ref=main
 sha=
@@ -16,7 +16,7 @@ usage() {
 Usage: flint-server-update.sh --sha <40-hex-commit> [options]
 
 Options:
-  --repo-root <absolute-path>  Checkout location, default /opt/flint
+  --repo-root <absolute-path>  Checkout location, default /home/scr/flint
   --repo-url <https-url>       Public repository URL
   --ref <branch>               Branch to fetch, default main
   --build-backend              Build orbitchat-api:<sha> with Docker
@@ -37,8 +37,8 @@ while (($#)); do
 done
 
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "--sha must be a full lowercase commit SHA" >&2; exit 2; }
-[[ "$repo_root" == /opt/flint || "$repo_root" == /opt/flint-* ]] || {
-    echo "repo root must stay under /opt/flint" >&2
+[[ "$repo_root" == /home/scr/flint || "$repo_root" == /home/scr/flint-* ]] || {
+    echo "repo root must stay under /home/scr/flint" >&2
     exit 2
 }
 [[ "$repo_url" == https://github.com/socir9/Flint.git ]] || {
@@ -50,7 +50,7 @@ done
     exit 2
 }
 
-state_root=/opt/flint-update-state
+state_root=/home/scr/flint-update-state
 mkdir -p "$state_root"
 exec 9>"$state_root/update.lock"
 flock -n 9 || { echo "another server update is already running" >&2; exit 75; }

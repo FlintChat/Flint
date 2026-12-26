@@ -64,3 +64,22 @@ become healthy. The workflow never stores or transmits a password and never runs
 `FLINT_SERVER_KNOWN_HOSTS` as repository variables and secrets. This workflow
 updates the backend API. Signed desktop and Android feed publication remains a
 separate release process.
+
+## Server Android signed release
+
+`server-android-release.yml` builds the Kotlin ARM64 release inside the pinned
+`ghcr.io/cirruslabs/android-sdk:35` image on technolutions, selects a version
+above the live Android feed, signs with the server-only keystore, verifies the
+certificate digest, and sends the exact bundle through the forced
+`flint-android` receiver. The receiver keeps immutable release directories and
+rollback metadata. It requires `FLINT_ANDROID_PUBLISH_SSH_KEY` and
+`FLINT_PUBLISH_KNOWN_HOSTS` in GitHub Actions.
+
+## Desktop signing gate
+
+Linux package compilation is available on technolutions through the pinned Arch
+builder. Windows desktop publication still requires a Windows Authenticode
+verification environment or an approved Windows signing runner. The Linux host
+has no Windows OS verification API, so the release authority intentionally stops
+before creating a desktop manifest when that gate is absent. No desktop package
+is reported as signed until this gate passes.

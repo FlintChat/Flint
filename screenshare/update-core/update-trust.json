@@ -7,7 +7,9 @@
   "windowsPublisher": {
     "name": "OrbitChat Private Release",
     "thumbprints": [
-      "2A249F8D5F61A1D1044DFEFF062749295B651F16"
+      "2A249F8D5F61A1D1044DFEFF062749295B651F16",
+      "FD4E433EF60BBDFCD3809BDF2F8CF9B1B91A8E16",
+      "15A913AD00B79C7A81B64D65AFA00677FF8AE6FF"
     ],
     "requireTimestamp": false
   }

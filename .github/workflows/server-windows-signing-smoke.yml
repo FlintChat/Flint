@@ -34,6 +34,8 @@ jobs:
           if (-not (Test-Path -LiteralPath 'C:\flint-runtime\LICENSE')) { throw 'FFmpeg license is missing' }
           if (-not (Get-Command rustup.exe -ErrorAction SilentlyContinue)) { throw 'rustup is missing' }
           if (-not (Test-Path -LiteralPath 'C:\actions-runner\windows-publisher-thumbprint.txt')) { throw 'Windows signer thumbprint is missing' }
+          $metadataKey = Join-Path $env:LOCALAPPDATA 'OrbitChat\PrivateRelease\20261006\metadata-key.dpapi'
+          if (-not (Test-Path -LiteralPath $metadataKey)) { throw 'Private release metadata key is missing' }
       - name: Ensure MSVC build tools on server VM
         shell: pwsh
         run: |

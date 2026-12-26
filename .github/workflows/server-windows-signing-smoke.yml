@@ -1,0 +1,62 @@
+name: Server Windows signing smoke
+
+on:
+  push:
+    branches: [fix/stream-gpu-codecs]
+    paths:
+      - ".github/workflows/server-windows-signing-smoke.yml"
+      - "screenshare/**"
+      - ".cargo/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    name: Build and sign on technolutions Windows VM
+    runs-on: [self-hosted, windows, x64, flint-release]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: 3.12.10
+      - name: Verify server signing prerequisites
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path -LiteralPath 'C:\flint-runtime\bin\ffmpeg.exe')) { throw 'FFmpeg runtime is missing' }
+          if (-not (Test-Path -LiteralPath 'C:\flint-runtime\LICENSE')) { throw 'FFmpeg license is missing' }
+          if (-not (Get-Command rustup.exe -ErrorAction SilentlyContinue)) { throw 'rustup is missing' }
+          if (-not (Test-Path -LiteralPath 'C:\actions-runner\windows-publisher-thumbprint.txt')) { throw 'Windows signer thumbprint is missing' }
+      - name: Build locked desktop workspace on server VM
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: C:\flint-build\target
+          DISABLE_TELEMETRY: '1'
+        run: cargo +1.98.0 build --locked --release --workspace --manifest-path screenshare/Cargo.toml
+      - name: Stage and sign Windows runtime on server VM
+        shell: pwsh
+        env:
+          CARGO_TARGET_DIR: C:\flint-build\target
+          FLINT_RUNTIME_DIRECTORY: C:\flint-runtime\bin
+          SIGNING_CERTIFICATE_THUMBPRINT:  EF9ED1BA3D3639175075D0946E57AC9EE92410FD
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP "flint-windows-$env:GITHUB_RUN_ID"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          python screenshare/scripts/package-runtime.py stage-windows --binary "$env:CARGO_TARGET_DIR\release\screenshare.exe" --helper "$env:CARGO_TARGET_DIR\release\orbitchat-update.exe" --runtime-directory $env:FLINT_RUNTIME_DIRECTORY --output "$out\runtime"
+          pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 -InputDirectory "$out\runtime" -PublicTrust screenshare/update-core/update-trust.json -Output "$out\signing.json"
+          python screenshare/scripts/package-runtime.py zip-windows --input "$out\runtime" --output "$out\Flint-windows-runtime.zip"
+          Get-Content "$out\signing.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flint-windows-server-signing-${{ github.sha }}
+          path: ${{ runner.temp }}/flint-windows-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 7

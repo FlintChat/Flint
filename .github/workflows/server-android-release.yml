@@ -46,12 +46,12 @@ jobs:
           FLINT_TARGET_SHA: ${{ inputs.sha || github.sha }}
           FLINT_PUBLISH_HOST: ghostdrive.zapto.org
           FLINT_RELEASE_SHA: ${{ inputs.sha || github.sha }}
-          FLINT_ANDROID_PUBLISH_SSH_KEY: ${{ secrets.FLINT_ANDROID_PUBLISH_SSH_KEY }}
+          FLINT_ANDROID_SSH_KEY: ${{ secrets.FLINT_ANDROID_PUBLISH_SSH_KEY }}
           FLINT_PUBLISH_KNOWN_HOSTS: ${{ secrets.FLINT_PUBLISH_KNOWN_HOSTS }}
         shell: bash
         run: |
           set -euo pipefail
-          for name in FLINT_SERVER_HOST FLINT_SERVER_USER FLINT_SERVER_SSH_KEY FLINT_SERVER_KNOWN_HOSTS; do
+          for name in FLINT_SERVER_HOST FLINT_SERVER_USER FLINT_SERVER_SSH_KEY FLINT_SERVER_KNOWN_HOSTS FLINT_ANDROID_SSH_KEY FLINT_PUBLISH_KNOWN_HOSTS; do
             test -n "${!name:-}" || { echo "Missing $name" >&2; exit 1; }
           done
           install -d -m 700 "$RUNNER_TEMP/flint-ssh"

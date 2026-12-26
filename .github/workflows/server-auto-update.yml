@@ -25,7 +25,7 @@ concurrency:
 
 env:
   FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
-  FLINT_SERVER_REF: ${{ github.ref_name }}
+  FLINT_SERVER_REF: main
 
 jobs:
   sync-and-build:
@@ -46,6 +46,7 @@ jobs:
           FLINT_SERVER_USER: ${{ vars.FLINT_SERVER_USER }}
           FLINT_SERVER_SSH_KEY: ${{ secrets.FLINT_SERVER_SSH_KEY }}
           FLINT_SERVER_KNOWN_HOSTS: ${{ secrets.FLINT_SERVER_KNOWN_HOSTS }}
+          FLINT_TARGET_SHA: ${{ inputs.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -62,8 +63,11 @@ jobs:
             -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts")
           remote="$FLINT_SERVER_USER@$FLINT_SERVER_HOST"
-          sha='${{ inputs.sha || github.sha }}'
+          sha="$FLINT_TARGET_SHA"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "FLINT_TARGET_SHA must be a full lowercase commit SHA" >&2; exit 1; }
           printf 'Installing remote updater for %s\n' "$sha"
-          ssh "${ssh_opts[@]}" "$remote" 'install -d -m 755 /home/scr/flint && install -d -m 750 /home/scr/flint-update-state'
+          ssh "${ssh_opts[@]}" "$remote" 'install -d -m 750 /home/scr/flint-update-state'
           scp "${ssh_opts[@]}" deploy/flint-server-update.sh "$remote:/home/scr/flint-server-update.sh"
-          ssh "${ssh_opts[@]}" "$remote" "chmod 750 /home/scr/flint-server-update.sh && /home/scr/flint-server-update.sh --repo-root /home/scr/flint --repo-url '$FLINT_SERVER_REPO' --ref '$FLINT_SERVER_REF' --sha '$sha' --build-backend"
+          remote_command=(/home/scr/flint-server-update.sh --repo-root /home/scr/flint --repo-url "$FLINT_SERVER_REPO" --ref "$FLINT_SERVER_REF" --sha "$sha" --build-backend)
+          printf -v remote_script '%q ' "${remote_command[@]}"
+          ssh "${ssh_opts[@]}" "$remote" "chmod 750 /home/scr/flint-server-update.sh && $remote_script"

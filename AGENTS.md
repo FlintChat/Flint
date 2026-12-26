@@ -21,7 +21,7 @@ Maintain OrbitChat's backend and the native Flint clients (Windows, Linux, and A
 
 ## 3. Git and collaboration
 
-- `main` is release-only. Target `integration` for approved changes; use a focused working branch and a reviewable PR where the task requires it. Never force-push, rewrite shared history, or merge to `main`.
+- `main` is release-only. Target `integration` for ordinary approved changes. A focused working branch and reviewable PR are required where the task needs them. After the user explicitly approves a release merge and all required checks pass, the agent may merge the approved PR into `main`. Never force-push or rewrite shared history.
 - Respect existing ownership and coordination conventions (backend, client, shared contracts). Cross-component changes explicitly required by the user may span the relevant components; keep them coordinated.
 - Keep commits purposeful. Use conventional commit messages where practical. Do not create extra PRs just to add reports or clean up unrelated findings.
 - Prefer `git` and authenticated GitHub CLI (`gh`) for local source control, PRs, CI status, releases, and GitHub API (`gh api`). Use GitHub MCP only when it provides a concrete advantage; avoid duplicating operations across interfaces.

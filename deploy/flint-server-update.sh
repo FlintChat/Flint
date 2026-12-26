@@ -106,9 +106,11 @@ import sys
 source, target, image = sys.argv[1:]
 compose = json.loads(pathlib.Path(source).read_text(encoding="utf-8"))
 compose["services"]["api"]["image"] = image
+compose["services"]["migrate"]["image"] = image
 pathlib.Path(target).write_text(json.dumps(compose, sort_keys=True) + "\n", encoding="utf-8")
 PY
     docker compose -p orbitchat-production -f "$candidate" config --quiet
+    docker compose -p orbitchat-production -f "$candidate" run --rm --no-deps migrate
     rollback=0
     if ! docker compose -p orbitchat-production -f "$candidate" up -d --no-deps api; then
         rollback=1

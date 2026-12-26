@@ -2,7 +2,7 @@ name: Server source sync, build, and API update
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/stream-gpu-codecs]
     paths:
       - ".github/workflows/server-auto-update.yml"
       - "deploy/flint-server-update.sh"
@@ -25,7 +25,7 @@ concurrency:
 
 env:
   FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
-  FLINT_SERVER_REF: main
+  FLINT_SERVER_REF: ${{ github.ref_name }}
 
 jobs:
   sync-and-build:

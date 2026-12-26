@@ -1,0 +1,69 @@
+name: Server source sync and backend build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/server-auto-update.yml"
+      - "deploy/flint-server-update.sh"
+      - "server/**"
+      - "contracts/**"
+      - "compose*.yaml"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to sync. Empty uses the selected ref.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: technolutions-flint-server
+  cancel-in-progress: false
+
+env:
+  FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
+  FLINT_SERVER_REF: ${{ github.ref_name }}
+
+jobs:
+  sync-and-build:
+    name: Sync exact source and build on technolutions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the requested source
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Require pinned SSH configuration
+        env:
+          FLINT_SERVER_HOST: ${{ vars.FLINT_SERVER_HOST }}
+          FLINT_SERVER_USER: ${{ vars.FLINT_SERVER_USER }}
+          FLINT_SERVER_SSH_KEY: ${{ secrets.FLINT_SERVER_SSH_KEY }}
+          FLINT_SERVER_KNOWN_HOSTS: ${{ secrets.FLINT_SERVER_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in FLINT_SERVER_HOST FLINT_SERVER_USER FLINT_SERVER_SSH_KEY FLINT_SERVER_KNOWN_HOSTS; do
+            test -n "${!name:-}" || { echo "Missing $name" >&2; exit 1; }
+          done
+          [[ "$FLINT_SERVER_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$FLINT_SERVER_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          install -d -m 700 "$RUNNER_TEMP/flint-ssh"
+          install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/key" <<< "$FLINT_SERVER_SSH_KEY"
+          install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/known_hosts" <<< "$FLINT_SERVER_KNOWN_HOSTS"
+
+          ssh_opts=(-F /dev/null -i "$RUNNER_TEMP/flint-ssh/key" \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts")
+          remote="$FLINT_SERVER_USER@$FLINT_SERVER_HOST"
+          sha='${{ inputs.sha || github.sha }}'
+          printf 'Installing remote updater for %s\n' "$sha"
+          ssh "${ssh_opts[@]}" "$remote" 'install -d -m 755 /opt/flint && install -d -m 750 /opt/flint-update-state'
+          scp "${ssh_opts[@]}" deploy/flint-server-update.sh "$remote:/opt/flint-server-update.sh"
+          ssh "${ssh_opts[@]}" "$remote" "chmod 750 /opt/flint-server-update.sh && /opt/flint-server-update.sh --repo-root /opt/flint --repo-url '$FLINT_SERVER_REPO' --ref '$FLINT_SERVER_REF' --sha '$sha' --build-backend"

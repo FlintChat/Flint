@@ -25,6 +25,7 @@ MIME_EXTENSIONS: dict[str, frozenset[str]] = {
     "image/gif": frozenset({".gif"}),
     "image/jpeg": frozenset({".jpg", ".jpeg", ".jpe"}),
     "image/png": frozenset({".png"}),
+    "image/webp": frozenset({".webp"}),
     "text/plain": frozenset({".txt", ".log", ".md"}),
     "video/mp4": frozenset({".mp4", ".m4v"}),
     "video/webm": frozenset({".webm"}),
@@ -206,8 +207,14 @@ def validate_claim(
         raise UploadValidationError(
             "voice_mime_not_allowed", "Voice messages must use WAV, Ogg Opus, or WebM Opus"
         )
-    if purpose is UploadPurpose.AVATAR and normalized_type not in {"image/png", "image/jpeg"}:
-        raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG or JPEG")
+    if purpose is UploadPurpose.AVATAR and normalized_type not in {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+    }:
+        raise UploadValidationError(
+            "avatar_mime_not_allowed", "Avatars must be PNG, JPEG, or WebP"
+        )
     if suffix and suffix not in MIME_EXTENSIONS[normalized_type]:
         raise UploadValidationError(
             "extension_mismatch", "Filename extension does not match the claimed file type"
@@ -244,8 +251,8 @@ def inspect_upload(
         ):
             raise UploadValidationError("image_dimensions_invalid", "Image dimensions are invalid")
     if purpose is UploadPurpose.AVATAR:
-        if detected not in {"image/png", "image/jpeg"}:
-            raise UploadValidationError("avatar_invalid", "Avatars must be PNG or JPEG")
+        if detected not in {"image/png", "image/jpeg", "image/webp"}:
+            raise UploadValidationError("avatar_invalid", "Avatars must be PNG, JPEG, or WebP")
         if width is None or height is None or max(width, height) > 4096:
             raise UploadValidationError(
                 "avatar_dimensions_invalid", "Avatars must be at most 4096 by 4096 pixels"
@@ -256,7 +263,9 @@ def inspect_upload(
                 for verify in (True, False):
                     with (
                         AvatarDecodeReader(_source(data), width, height) as source,
-                        Image.open(cast(BinaryIO, source), formats=("PNG", "JPEG")) as image,
+                        Image.open(
+                            cast(BinaryIO, source), formats=("PNG", "JPEG", "WEBP")
+                        ) as image,
                     ):
                         if image.size != (width, height):
                             raise ValueError("avatar dimensions changed during decoding")
@@ -326,7 +335,17 @@ def _image_dimensions(data: UploadBytes, content_type: str) -> tuple[int, int]:
             return struct.unpack("<HH", data[6:10])
         if content_type == "image/jpeg":
             return _jpeg_dimensions(data)
-    except (IndexError, struct.error):
+        if content_type == "image/webp":
+            with Image.open(_source(data)) as image:
+                return image.size
+    except (
+        IndexError,
+        struct.error,
+        OSError,
+        ValueError,
+        UnidentifiedImageError,
+        Image.DecompressionBombError,
+    ):
         pass
     raise UploadValidationError("image_metadata_invalid", "Image dimensions could not be read")
 

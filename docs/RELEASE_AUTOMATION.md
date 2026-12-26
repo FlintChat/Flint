@@ -50,3 +50,15 @@ metadata is retained by digest outside the web root and earlier releases stay
 immutable. Restoring a pointer does not remove a receipt or allow version reuse.
 
 See [runner setup](../.github/RELEASE-RUNNERS.md).
+
+## Server-side source and backend build
+
+`.github/workflows/server-auto-update.yml` sends the checked-in remote updater
+to the pinned `technolutions` SSH destination. The server fetches the exact
+commit into `/opt/flint`, refuses to overwrite a dirty checkout, and builds an
+immutable `orbitchat-api:<sha>` image from the server's Docker cache. The
+workflow never stores or transmits a password and never runs as root. Configure
+`FLINT_SERVER_HOST`, `FLINT_SERVER_USER`, `FLINT_SERVER_SSH_KEY`, and
+`FLINT_SERVER_KNOWN_HOSTS` as repository variables and secrets. Production
+service activation remains a separate reviewed step so a source sync cannot
+restart a running service unexpectedly.

@@ -2,7 +2,7 @@
 
 Authenticated GET /users/{id}/profile returns public appearance, avatar, optional visible banner, biography and status text. It keeps the existing block boundary and excludes private presence preferences. Existing GET /users/{id} and search remain unchanged.
 
-PATCH /users/me accepts nullable pill_style (0–2), pill_secondary_color (#RRGGBB), and an owned completed banner_upload_id. Banner images reuse the PNG/JPEG profile-image validation policy. Hidden banners (solid/gradient mode) are not exposed to peers. Referenced banners cannot be deleted until detached. Migration 20261012_0014 adds two nullable columns and does not change existing user values.
+PATCH /users/me accepts nullable pill_style (0–2), pill_secondary_color (#RRGGBB), and an owned completed banner_upload_id. Banner images reuse the PNG/JPEG/WebP profile-image validation policy. Hidden banners (solid/gradient mode) are not exposed to peers. Referenced banners cannot be deleted until detached. Migration 20261012_0014 adds two nullable columns and does not change existing user values.
 
 Two Linux runs passed 16 integration tests, including full appearance, private-field omission, block checks, unready/foreign upload rejection, hidden-banner authorization and delete-in-use. Ruff passed after formatting. Initial local Docker dependencies were unavailable; owned Linux fixture setup failures (IPAM None and exhausted 172.30 space) are retained and corrected with a checked non-overlapping subnet. Only the owned private test database/Redis were truncated by pytest; production was not touched by these tests.
 

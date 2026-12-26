@@ -143,9 +143,17 @@ def test_filename_claim_and_content_validation() -> None:
     assert (gif.image_width, gif.image_height) == (2, 3)
     jpeg = inspect_upload(_jpeg(), "image/jpeg", UploadPurpose.ATTACHMENT)
     assert (jpeg.image_width, jpeg.image_height) == (2, 1)
+    with Image.new("RGB", (7, 5), (21, 67, 93)) as image, io.BytesIO() as output:
+        image.save(output, format="WEBP")
+        webp_payload = output.getvalue()
+    webp = inspect_upload(webp_payload, "image/webp", UploadPurpose.ATTACHMENT)
+    assert (webp.image_width, webp.image_height) == (7, 5)
 
 
-@pytest.mark.parametrize(("image_format", "mime"), [("PNG", "image/png"), ("JPEG", "image/jpeg")])
+@pytest.mark.parametrize(
+    ("image_format", "mime"),
+    [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")],
+)
 def test_avatar_decoder_accepts_regular_images_and_rejects_truncation(
     image_format: str, mime: str
 ) -> None:

@@ -34,6 +34,38 @@ jobs:
           if (-not (Test-Path -LiteralPath 'C:\flint-runtime\LICENSE')) { throw 'FFmpeg license is missing' }
           if (-not (Get-Command rustup.exe -ErrorAction SilentlyContinue)) { throw 'rustup is missing' }
           if (-not (Test-Path -LiteralPath 'C:\actions-runner\windows-publisher-thumbprint.txt')) { throw 'Windows signer thumbprint is missing' }
+      - name: Ensure MSVC build tools on server VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $installPath = $null
+          if (Test-Path -LiteralPath $vswhere) {
+            $installPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+          }
+          if (-not $installPath) {
+            $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+            if (-not $winget) { throw 'winget is missing, cannot install Visual Studio Build Tools' }
+            $override = '--quiet --wait --norestart --nocache --installPath C:\BuildTools --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'
+            & $winget.Source install --id Microsoft.VisualStudio.2022.BuildTools --exact --source winget --silent --accept-package-agreements --accept-source-agreements --override $override
+            if ($LASTEXITCODE -notin @(0, 3010)) { throw "Visual Studio Build Tools installation failed with exit code $LASTEXITCODE" }
+            if (Test-Path -LiteralPath $vswhere) {
+              $installPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null
+            }
+          }
+          if (-not $installPath) { throw 'Visual Studio C++ toolchain was not found after installation' }
+          $devCmd = Join-Path $installPath 'Common7\Tools\VsDevCmd.bat'
+          if (-not (Test-Path -LiteralPath $devCmd)) { throw "VsDevCmd.bat is missing at $devCmd" }
+          $envLines = & cmd.exe /d /s /c "`"$devCmd`" -arch=amd64 -host_arch=amd64 && set"
+          $names = @('PATH','INCLUDE','LIB','LIBPATH','VCToolsInstallDir','WindowsSdkDir','WindowsSDKVersion','UCRTVersion')
+          $utf8 = [System.Text.UTF8Encoding]::new($false)
+          foreach ($line in $envLines) {
+            $parts = $line -split '=', 2
+            if ($parts.Count -eq 2 -and $names -contains $parts[0]) {
+              [System.IO.File]::AppendAllText($env:GITHUB_ENV, "$($parts[0])=$($parts[1])`n", $utf8)
+            }
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $installPath 'VC\Tools\MSVC'))) { throw 'MSVC tools directory is missing' }
       - name: Build locked desktop workspace on server VM
         shell: pwsh
         env:

@@ -22,13 +22,25 @@ MIME_EXTENSIONS: dict[str, frozenset[str]] = {
     "audio/ogg": frozenset({".ogg", ".opus"}),
     "audio/wav": frozenset({".wav", ".wave"}),
     "audio/webm": frozenset({".webm"}),
+    "image/avif": frozenset({".avif"}),
+    "image/bmp": frozenset({".bmp"}),
     "image/gif": frozenset({".gif"}),
     "image/jpeg": frozenset({".jpg", ".jpeg", ".jpe"}),
     "image/png": frozenset({".png"}),
+    "image/tiff": frozenset({".tif", ".tiff"}),
     "image/webp": frozenset({".webp"}),
     "text/plain": frozenset({".txt", ".log", ".md"}),
-    "video/mp4": frozenset({".mp4", ".m4v"}),
+    "video/mp4": frozenset({".mp4", ".m4v", ".3gp", ".3g2"}),
+    "video/3gpp": frozenset({".3gp"}),
+    "video/3gpp2": frozenset({".3g2"}),
+    "video/mpeg": frozenset({".mpeg", ".mpg", ".mpe", ".m2v"}),
+    "video/ogg": frozenset({".ogv"}),
+    "video/quicktime": frozenset({".mov"}),
     "video/webm": frozenset({".webm"}),
+    "video/x-flv": frozenset({".flv"}),
+    "video/x-matroska": frozenset({".mkv"}),
+    "video/x-msvideo": frozenset({".avi"}),
+    "video/x-ms-wmv": frozenset({".wmv"}),
 }
 VOICE_MIME_TYPES = frozenset({"audio/ogg", "audio/wav", "audio/webm"})
 WINDOWS_RESERVED_NAMES = frozenset(
@@ -319,6 +331,17 @@ def _detect_content_type(data: UploadBytes, claimed_content_type: str) -> str:
     }
     detected = aliases.get(detected, detected)
     if (
+        claimed_content_type in {"video/3gpp", "video/3gpp2"}
+        and detected == "video/mp4"
+    ):
+        detected = claimed_content_type
+    if (
+        claimed_content_type == "video/ogg"
+        and detected == "audio/ogg"
+        and data.find(b"theora") >= 0
+    ):
+        detected = "video/ogg"
+    if (
         claimed_content_type == "audio/webm"
         and detected == "video/webm"
         and data.find(b"A_OPUS") >= 0
@@ -335,7 +358,7 @@ def _image_dimensions(data: UploadBytes, content_type: str) -> tuple[int, int]:
             return struct.unpack("<HH", data[6:10])
         if content_type == "image/jpeg":
             return _jpeg_dimensions(data)
-        if content_type == "image/webp":
+        if content_type in {"image/webp", "image/avif", "image/bmp", "image/tiff"}:
             with Image.open(_source(data)) as image:
                 return image.size
     except (

@@ -330,10 +330,7 @@ def _detect_content_type(data: UploadBytes, claimed_content_type: str) -> str:
         "image/jpg": "image/jpeg",
     }
     detected = aliases.get(detected, detected)
-    if (
-        claimed_content_type in {"video/3gpp", "video/3gpp2"}
-        and detected == "video/mp4"
-    ):
+    if claimed_content_type in {"video/3gpp", "video/3gpp2"} and detected == "video/mp4":
         detected = claimed_content_type
     if (
         claimed_content_type == "video/ogg"

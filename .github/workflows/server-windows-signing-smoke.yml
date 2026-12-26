@@ -1,4 +1,4 @@
-name: Server Windows signing smoke
+name: Windows signing smoke
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   sign:
-    name: Build and sign on technolutions Windows VM
+    name: Build and sign on Windows runner
     runs-on: [self-hosted, windows, x64, flint-release]
     timeout-minutes: 120
     steps:

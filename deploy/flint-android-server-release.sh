@@ -58,6 +58,7 @@ signed=/source/bundle/Flint-'"$version"'-arm64.apk
 export FLINT_RELEASE_PASSWORD=$(tr -d "\r\n" < /run/secrets/password)
 "$apksigner" sign --ks /run/secrets/flint-release.jks --ks-pass env:FLINT_RELEASE_PASSWORD --key-pass env:FLINT_RELEASE_PASSWORD --out "$signed" "$aligned"
 "$apksigner" verify --verbose --print-certs "$signed" >/dev/null
+chown -R 1000:1000 /source/bundle /source/screenshare/android/kotlin
 '
 python3 - "$output" "$version" "$code" <<'PY'
 import hashlib, json, pathlib, sys

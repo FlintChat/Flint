@@ -1,4 +1,4 @@
-name: Server source sync and backend build
+name: Server source sync, build, and API update
 
 on:
   push:
@@ -69,5 +69,6 @@ jobs:
           ssh "${ssh_opts[@]}" "$remote" 'install -d -m 750 /home/scr/flint-update-state'
           scp "${ssh_opts[@]}" deploy/flint-server-update.sh "$remote:/home/scr/flint-server-update.sh"
           remote_command=(/home/scr/flint-server-update.sh --repo-root /home/scr/flint --repo-url "$FLINT_SERVER_REPO" --ref "$FLINT_SERVER_REF" --sha "$sha" --build-backend)
+          remote_command+=(--activate-api)
           printf -v remote_script '%q ' "${remote_command[@]}"
           ssh "${ssh_opts[@]}" "$remote" "chmod 750 /home/scr/flint-server-update.sh && $remote_script"

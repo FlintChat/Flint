@@ -56,9 +56,11 @@ See [runner setup](../.github/RELEASE-RUNNERS.md).
 `.github/workflows/server-auto-update.yml` sends the checked-in remote updater
 to the pinned `technolutions` SSH destination. The server fetches the exact
 commit into `/home/scr/flint`, refuses to overwrite a dirty checkout, and builds an
-immutable `orbitchat-api:<sha>` image from the server's Docker cache. The
-workflow never stores or transmits a password and never runs as root. Configure
+immutable `orbitchat-api:<sha>` image from the server's Docker cache, then
+activates the API through the running Compose project. Activation keeps the
+previous Compose file and rolls back automatically when the container does not
+become healthy. The workflow never stores or transmits a password and never runs as root. Configure
 `FLINT_SERVER_HOST`, `FLINT_SERVER_USER`, `FLINT_SERVER_SSH_KEY`, and
-`FLINT_SERVER_KNOWN_HOSTS` as repository variables and secrets. Production
-service activation remains a separate reviewed step so a source sync cannot
-restart a running service unexpectedly.
+`FLINT_SERVER_KNOWN_HOSTS` as repository variables and secrets. This workflow
+updates the backend API. Signed desktop and Android feed publication remains a
+separate release process.

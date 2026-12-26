@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Remote, unprivileged source sync and backend image build for technolutions.
-# This script deliberately does not restart production services. A separate,
-# reviewed activation step can consume the immutable image tag it reports.
+# Remote, unprivileged source sync, backend image build, and guarded API
+# activation for technolutions. The activation uses the running Compose file,
+# keeps a copy for rollback, and restores the previous image if health fails.
 
 repo_root=/home/scr/flint
 repo_url=https://github.com/socir9/Flint.git
 ref=main
 sha=
 build_backend=0
+activate_api=0
 
 usage() {
     cat >&2 <<'EOF'
@@ -20,6 +21,7 @@ Options:
   --repo-url <https-url>       Public repository URL
   --ref <branch>               Branch to fetch, default main
   --build-backend              Build orbitchat-api:<sha> with Docker
+  --activate-api               Replace the running API after a healthy build
 EOF
     exit 2
 }
@@ -31,6 +33,7 @@ while (($#)); do
         --repo-url) repo_url=${2-}; shift 2 ;;
         --ref) ref=${2-}; shift 2 ;;
         --build-backend) build_backend=1; shift ;;
+        --activate-api) activate_api=1; shift ;;
         -h|--help) usage ;;
         *) echo "Unknown option: $1" >&2; usage ;;
     esac
@@ -72,23 +75,83 @@ git -C "$repo_root" checkout --detach --force "$sha"
 git -C "$repo_root" diff --check
 
 image=
-if ((build_backend)); then
+if ((build_backend || activate_api)); then
     image="orbitchat-api:$sha"
     docker build --pull=false --label "org.opencontainers.image.revision=$sha" \
         --file "$repo_root/server/Dockerfile" --tag "$image" "$repo_root/server"
     docker image inspect "$image" >/dev/null
 fi
 
-receipt="$state_root/$sha.json"
-python3 - "$receipt" "$repo_root" "$sha" "$image" <<'PY'
+activated=0
+old_image=
+active_compose=
+if ((activate_api)); then
+    [[ -n "$image" ]] || { echo "API activation requires a backend image" >&2; exit 2; }
+    active_compose=$(docker inspect orbitchat-production-api-1 \
+        --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}')
+    [[ "$active_compose" == /home/scr/* && -f "$active_compose" ]] || {
+        echo "Could not identify a safe active Compose file" >&2
+        exit 1
+    }
+    old_image=$(docker inspect orbitchat-production-api-1 --format '{{.Config.Image}}')
+    deployment_root="$state_root/deploy-$sha"
+    mkdir -p "$deployment_root"
+    candidate="$deployment_root/active.compose.json"
+    cp -p "$active_compose" "$deployment_root/previous.compose.json"
+    python3 - "$active_compose" "$candidate" "$image" <<'PY'
 import json
 import pathlib
 import sys
 
-receipt, root, sha, image = sys.argv[1:]
+source, target, image = sys.argv[1:]
+compose = json.loads(pathlib.Path(source).read_text(encoding="utf-8"))
+compose["services"]["api"]["image"] = image
+pathlib.Path(target).write_text(json.dumps(compose, sort_keys=True) + "\n", encoding="utf-8")
+PY
+    docker compose -p orbitchat-production -f "$candidate" config --quiet
+    rollback=0
+    if ! docker compose -p orbitchat-production -f "$candidate" up -d --no-deps api; then
+        rollback=1
+    else
+        for _ in {1..60}; do
+            state=$(docker inspect orbitchat-production-api-1 --format '{{.State.Status}}' 2>/dev/null || true)
+            health=$(docker inspect orbitchat-production-api-1 \
+                --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null || true)
+            if [[ "$state" == running && "$health" == healthy ]]; then
+                break
+            fi
+            sleep 2
+        done
+        state=$(docker inspect orbitchat-production-api-1 --format '{{.State.Status}}' 2>/dev/null || true)
+        health=$(docker inspect orbitchat-production-api-1 \
+            --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' 2>/dev/null || true)
+        [[ "$state" == running && "$health" == healthy ]] || rollback=1
+    fi
+    if ((rollback)); then
+        docker compose -p orbitchat-production -f "$active_compose" up -d --no-deps api || true
+        echo "API activation failed and rollback was requested" >&2
+        exit 1
+    fi
+    activated=1
+fi
+
+receipt="$state_root/$sha.json"
+python3 - "$receipt" "$repo_root" "$sha" "$image" "$activated" "$old_image" "$active_compose" <<'PY'
+import json
+import pathlib
+import sys
+
+receipt, root, sha, image, activated, old_image, active_compose = sys.argv[1:]
 pathlib.Path(receipt).write_text(
     json.dumps(
-        {"sha": sha, "repo_root": root, "backend_image": image or None},
+        {
+            "sha": sha,
+            "repo_root": root,
+            "backend_image": image or None,
+            "api_activated": activated == "1",
+            "previous_api_image": old_image or None,
+            "active_compose": active_compose or None,
+        },
         sort_keys=True,
     )
     + "\n",

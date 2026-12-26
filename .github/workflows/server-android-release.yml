@@ -2,7 +2,7 @@ name: Server Android signed release
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/stream-gpu-codecs]
     paths:
       - "screenshare/android/kotlin/**"
       - "deploy/flint-android-server-release.sh"

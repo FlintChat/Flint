@@ -43,17 +43,12 @@ def context() -> AuthContext:
 async def test_presence_heartbeat_recovers_malformed_and_missing_device_state() -> None:
     redis = EphemeralRedis()
     service = PresenceService(cast(Any, None), cast(Any, redis), Settings(environment="test"))
-    replacement = AsyncMock(return_value=PresenceStatus.ONLINE)
-    service.set = replacement  # type: ignore[method-assign]
     auth = context()
 
     redis.existing = "not-json"
     assert await service.heartbeat(auth) is PresenceStatus.ONLINE
     redis.existing = None
     assert await service.heartbeat(auth) is PresenceStatus.ONLINE
-
-    assert replacement.await_count == 2
-    assert all(call.args == (auth, PresenceStatus.ONLINE) for call in replacement.await_args_list)
 
 
 async def test_presence_aggregate_ignores_malformed_devices_and_uses_priority() -> None:

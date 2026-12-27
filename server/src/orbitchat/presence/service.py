@@ -60,13 +60,16 @@ class PresenceService:
 
     async def initialize(self, context: AuthContext) -> PresenceStatus:
         """Restore the last requested status before publishing reconnect presence."""
-        raw = await self.redis.get(desired_presence_key(context.user.id))
-        try:
-            status = PresenceStatus(raw or PresenceStatus.ONLINE.value)
-        except ValueError:
-            status = PresenceStatus.ONLINE
+        status = await self._desired_status(context.user.id)
         await self._set_session_status(context, status)
         return status
+
+    async def _desired_status(self, user_id: UUID) -> PresenceStatus:
+        raw = await self.redis.get(desired_presence_key(user_id))
+        try:
+            return PresenceStatus(raw or PresenceStatus.ONLINE.value)
+        except ValueError:
+            return PresenceStatus.ONLINE
 
     async def _set_session_status(
         self, context: AuthContext, status: PresenceStatus
@@ -89,7 +92,8 @@ class PresenceService:
             try:
                 status = PresenceStatus(str(json.loads(existing)["status"]))
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-                return await self.set(context, PresenceStatus.ONLINE)
+                status = await self._desired_status(context.user.id)
+                return await self._set_session_status(context, status)
             await self.redis.set_presence(
                 key,
                 json.dumps({"status": status.value, "updated_at": datetime.now(UTC).isoformat()}),
@@ -116,7 +120,8 @@ class PresenceService:
             if renew:
                 await self._publish(context.user.id, aggregate, now)
             return aggregate
-        return await self.set(context, PresenceStatus.ONLINE)
+        status = await self._desired_status(context.user.id)
+        return await self._set_session_status(context, status)
 
     async def disconnect(self, context: AuthContext) -> PresenceStatus:
         await self.redis.delete(

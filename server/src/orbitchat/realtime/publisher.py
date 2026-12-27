@@ -15,7 +15,6 @@ from orbitchat.adapters.redis import RedisAdapter
 from orbitchat.core.async_io import finish_owned_task
 from orbitchat.db.models import OutboxEvent
 from orbitchat.db.session import Database
-from orbitchat.realtime.authorization import project_event
 from orbitchat.realtime.push import FirebasePush
 from orbitchat.realtime.schemas import RealtimeEvent
 
@@ -211,15 +210,10 @@ class OutboxPublisher:
                     envelope_by_event = {event.id: outbox_event_envelope(event) for event in events}
                     for event in events:
                         try:
-                            envelope = envelope_by_event[event.id]
-                            # Outbox rows can outlive the authorization that created them.
-                            # Recheck the current resource policy immediately before any
-                            # push payload is built, so revocations and deletions suppress
-                            # queued notifications instead of leaking their old snapshot.
-                            projected = await project_event(session, recipient, envelope)
-                            if projected.type != envelope.type:
-                                continue
-                            await self.push.deliver(session, recipient, projected)
+                            # Push delivery runs in a bounded worker queue with its own
+                            # database session. The worker rechecks current authorization
+                            # immediately before constructing the provider payload.
+                            self.push.enqueue(recipient, envelope_by_event[event.id])
                         except Exception:
                             # Push is an enhancement over the durable realtime stream. A
                             # provider outage must never hold outbox rows hostage.

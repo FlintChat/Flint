@@ -38,6 +38,23 @@ async def project_event(
     """
     allowed = await event_allowed(session, user_id, event)
     if allowed:
+        snapshot = event.data.get("message")
+        if isinstance(snapshot, dict):
+            reply_id = identifier(snapshot.get("reply_to_id"))
+            if reply_id is not None:
+                target = await session.get(Message, reply_id, populate_existing=True)
+                if target is None or target.deleted_at is not None:
+                    sanitized = dict(snapshot)
+                    sanitized["reply"] = {
+                        "id": str(reply_id),
+                        "author_id": None,
+                        "author_name": "Unavailable user",
+                        "excerpt": "",
+                        "unavailable": True,
+                    }
+                    data = dict(event.data)
+                    data["message"] = sanitized
+                    return event.model_copy(update={"data": data})
         return event
     return event.model_copy(update={"type": "connection.heartbeat", "data": {}})
 

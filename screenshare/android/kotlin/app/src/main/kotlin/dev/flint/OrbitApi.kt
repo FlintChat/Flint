@@ -132,6 +132,8 @@ internal class OrbitApi(
     private data class Access(val token: String, val expires: Long)
     private val auth = Mutex()
     private val authGeneration = AtomicLong()
+
+    internal fun authenticationGeneration(): Long = authGeneration.get()
     private val lastEvent = AtomicLong()
     private val socketEpoch = AtomicLong()
     private val typingSocket = AtomicReference<Pair<Long, WebSocket>?>()
@@ -326,7 +328,11 @@ internal class OrbitApi(
         return try {
             withContext(Dispatchers.IO) {
                 if (authGeneration.get() != generation) throw CancellationException("Authentication changed during request")
-                action(current)
+                action(current).also {
+                    if (authGeneration.get() != generation) {
+                        throw CancellationException("Authentication changed after request")
+                    }
+                }
             }
         }
         catch (failure: HttpFailure) {
@@ -334,7 +340,11 @@ internal class OrbitApi(
             val renewed = token(current, generation)
             withContext(Dispatchers.IO) {
                 if (authGeneration.get() != generation) throw CancellationException("Authentication changed during retry")
-                action(renewed)
+                action(renewed).also {
+                    if (authGeneration.get() != generation) {
+                        throw CancellationException("Authentication changed after retry")
+                    }
+                }
             }
         }
     }

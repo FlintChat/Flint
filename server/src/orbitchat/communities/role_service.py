@@ -185,6 +185,7 @@ class RoleService:
         if role.managed:
             raise ApiError(409, "managed_role", "Managed roles cannot be modified")
         self._require_below_actor(actor, context.user.id, role.position)
+        self._require_grant_subset(actor, context.user.id, role.permissions)
         fields = payload.model_fields_set
         if "permissions" in fields:
             if payload.permissions is None:

@@ -80,6 +80,7 @@ jobs:
     needs: gate
     if: >-
       needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.release_sha == github.sha &&
       needs.gate.outputs.windows == 'true' &&
       vars.FLINT_RELEASE_ENABLED == 'true'
     runs-on: [self-hosted, windows, x64, flint-release]
@@ -89,7 +90,7 @@ jobs:
       - name: Check out the exact verified main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.gate.outputs.release_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
@@ -135,7 +136,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Windows packaging failed" }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flint-windows-${{ needs.gate.outputs.release_sha }}
+          name: flint-windows-${{ github.sha }}
           path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
           if-no-files-found: error
           retention-days: 7
@@ -145,6 +146,7 @@ jobs:
     needs: gate
     if: >-
       needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.release_sha == github.sha &&
       needs.gate.outputs.linux == 'true' &&
       vars.FLINT_RELEASE_ENABLED == 'true'
     runs-on: [self-hosted, linux, x64, flint-release]
@@ -154,7 +156,7 @@ jobs:
       - name: Check out the exact verified main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.gate.outputs.release_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
       - name: Build locked desktop and release authority binaries
@@ -177,7 +179,7 @@ jobs:
             --output "$output/arch-package"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flint-linux-${{ needs.gate.outputs.release_sha }}
+          name: flint-linux-${{ github.sha }}
           path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
           if-no-files-found: error
           retention-days: 7
@@ -187,6 +189,7 @@ jobs:
     needs: [gate, build-windows, build-linux]
     if: >-
       needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.release_sha == github.sha &&
       needs.gate.outputs.windows == 'true' &&
       needs.gate.outputs.linux == 'true' &&
       vars.FLINT_RELEASE_ENABLED == 'true'
@@ -197,7 +200,7 @@ jobs:
       - name: Check out the exact verified main commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.gate.outputs.release_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
@@ -206,7 +209,7 @@ jobs:
       - name: Download verified platform packages
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          pattern: flint-{windows,linux}-${{ needs.gate.outputs.release_sha }}
+          pattern: flint-{windows,linux}-${{ github.sha }}
           path: release-input
           merge-multiple: true
       - name: Build the canonical release authority
@@ -231,7 +234,7 @@ jobs:
           Copy-Item -LiteralPath $windows,$arch -Destination $out
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flint-signed-release-${{ needs.gate.outputs.release_sha }}
+          name: flint-signed-release-${{ github.sha }}
           path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
           if-no-files-found: error
           retention-days: 14
@@ -241,6 +244,7 @@ jobs:
     needs: gate
     if: >-
       needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.release_sha == github.sha &&
       needs.gate.outputs.android == 'true' &&
       vars.FLINT_RELEASE_ENABLED == 'true'
     runs-on: [self-hosted, windows, x64, flint-release]
@@ -249,7 +253,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.gate.outputs.release_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Build signed APK from detached verified commit
@@ -276,7 +280,7 @@ jobs:
           Copy-Item -LiteralPath "$out/Flint-$version-arm64.apk","$out/mobile-update-manifest.json" -Destination "$out/bundle"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: flint-android-${{ needs.gate.outputs.release_sha }}
+          name: flint-android-${{ github.sha }}
           path: ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/bundle
           if-no-files-found: error
           retention-days: 7
@@ -286,6 +290,7 @@ jobs:
     needs: [gate, sign-manifest, build-android]
     if: >-
       needs.gate.outputs.ready == 'true' &&
+      needs.gate.outputs.release_sha == github.sha &&
       !cancelled() &&
       needs.gate.outputs.release == 'true' &&
       (needs.gate.outputs.windows != 'true' || needs.sign-manifest.result == 'success') &&
@@ -298,19 +303,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.gate.outputs.release_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Download Android bundle
         if: needs.gate.outputs.android == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: flint-android-${{ needs.gate.outputs.release_sha }}
+          name: flint-android-${{ github.sha }}
           path: mobile
       - name: Download signed release bundle
         if: needs.gate.outputs.windows == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: flint-signed-release-${{ needs.gate.outputs.release_sha }}
+          name: flint-signed-release-${{ github.sha }}
           path: release
       - name: Publish Android over restricted SSH and verify public feed
         if: needs.gate.outputs.android == 'true'
@@ -347,5 +352,5 @@ jobs:
             -r release "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST:$FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           ssh -i "$RUNNER_TEMP/flint-ssh/key" -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts" -o StrictHostKeyChecking=yes \
             "$FLINT_PUBLISH_USER@$FLINT_PUBLISH_HOST" \
-            "sudo -n -- $FLINT_PUBLISH_COMMAND --staging $FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT --release-sha ${{ needs.gate.outputs.release_sha }}"
+            "sudo -n -- $FLINT_PUBLISH_COMMAND --staging $FLINT_PUBLISH_ROOT/$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT --release-sha ${{ github.sha }}"
 

@@ -1,7 +1,7 @@
 services:
   postgres-test:
     image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
-    environment: {POSTGRES_DB: orbitchat_test, POSTGRES_USER: test, POSTGRES_PASSWORD: test-only-not-production}
+    environment: {POSTGRES_DB: orbitchat_test, POSTGRES_USER: test, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"}
     healthcheck: {test: ["CMD-SHELL", "pg_isready -U test -d orbitchat_test"], interval: 3s, timeout: 2s, retries: 20}
     volumes: [postgres_test_data:/var/lib/postgresql/data]
     networks: [test]
@@ -14,7 +14,7 @@ services:
   minio-test:
     build: {context: ./infra/minio, target: storage}
     command: server /data
-    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: test-only-not-production}
+    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}"}
     healthcheck: {test: ["CMD", "/usr/local/bin/busybox", "wget", "-qO", "/dev/null", "http://localhost:9000/minio/health/live"], interval: 3s, timeout: 2s, retries: 20}
     volumes: [minio_test_data:/data]
     networks:
@@ -24,7 +24,7 @@ services:
   minio-init-test:
     build: {context: ./infra/minio, target: bootstrap}
     depends_on: {minio-test: {condition: service_healthy}}
-    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: test-only-not-production}
+    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}"}
     entrypoint: ["/usr/local/bin/busybox", "sh", "-ec"]
     command:
       - |
@@ -42,7 +42,7 @@ services:
   migrate-test:
     build: {context: ./server, dockerfile: Dockerfile.test}
     command: ["alembic", "upgrade", "head"]
-    environment: {ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://test:test-only-not-production@postgres-test:5432/orbitchat_test"}
+    environment: {ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://test:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres-test:5432/orbitchat_test"}
     depends_on: {postgres-test: {condition: service_healthy}}
     profiles: [test]
     networks: [test]
@@ -52,12 +52,12 @@ services:
     profiles: [test]
     environment: &backend-test-environment
       ORBITCHAT_ENVIRONMENT: test
-      ORBITCHAT_DATABASE_URL: postgresql+asyncpg://test:test-only-not-production@postgres-test:5432/orbitchat_test
+      ORBITCHAT_DATABASE_URL: postgresql+asyncpg://test:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres-test:5432/orbitchat_test
       ORBITCHAT_REDIS_URL: redis://redis-test:6379/0
       ORBITCHAT_MINIO_ENDPOINT: minio-test:9000
       ORBITCHAT_MINIO_PUBLIC_ENDPOINT: minio-test:9000
       ORBITCHAT_MINIO_ACCESS_KEY: test
-      ORBITCHAT_MINIO_SECRET_KEY: test-only-not-production
+      ORBITCHAT_MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
       ORBITCHAT_LIVEKIT_URL: http://livekit-test:7880
       ORBITCHAT_LIVEKIT_PUBLIC_URL: ws://livekit-test:7880
       ORBITCHAT_LIVEKIT_API_KEY: devkey

@@ -30,6 +30,11 @@ def test_production_rejects_development_secrets() -> None:
         Settings(environment="production")
 
 
+def test_production_rejects_published_placeholder_secrets() -> None:
+    with pytest.raises(ValidationError, match="production credentials"):
+        _canonical_production_settings(jwt_secret="REPLACE_WITH_AT_LEAST_32_RANDOM_CHARACTERS")
+
+
 def test_production_rejects_non_default_but_short_secrets() -> None:
     with pytest.raises(ValidationError, match="at least 32 characters"):
         Settings(

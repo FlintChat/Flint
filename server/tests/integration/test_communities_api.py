@@ -1092,6 +1092,24 @@ def test_member_hierarchy_state_and_reactivation_matrix(api_client: TestClient) 
         headers=bob_headers,
     )
     assert allowed_assignment.status_code == 204
+
+    privileged = api_client.post(
+        f"/api/v1/servers/{server_id}/roles",
+        headers=owner_headers,
+        json={"name": "Privileged", "permissions": int(Permission.ADMINISTRATOR)},
+    ).json()
+    lowered_privileged = api_client.patch(
+        f"/api/v1/roles/{privileged['id']}",
+        headers=owner_headers,
+        json={"position": low["position"]},
+    )
+    assert lowered_privileged.status_code == 200
+    denied_grant = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{dave_member['id']}/roles/{privileged['id']}",
+        headers=bob_headers,
+    )
+    assert denied_grant.status_code == 403
+    assert denied_grant.json()["error"]["code"] == "permission_escalation_denied"
     allowed_kick = api_client.delete(
         f"/api/v1/servers/{server_id}/members/{dave_member['id']}", headers=bob_headers
     )

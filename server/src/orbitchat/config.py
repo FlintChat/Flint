@@ -137,7 +137,12 @@ class Settings(BaseSettings):
             self.minio_secret_key.get_secret_value(),
             self.livekit_api_secret.get_secret_value(),
         )
-        if any("development-only" in value or "change-me" in value for value in secrets):
+        if any(
+            "development-only" in value
+            or "change-me" in value
+            or "replace_with" in value.lower()
+            for value in secrets
+        ):
             raise ValueError("production credentials must be supplied through the environment")
         if any(len(value) < 32 for value in secrets):
             raise ValueError("production secrets must contain at least 32 characters")
@@ -165,6 +170,7 @@ class Settings(BaseSettings):
         if self.metrics_enabled and (
             "development-only" in metrics_token
             or "change-me" in metrics_token
+            or "replace_with" in metrics_token.lower()
             or len(metrics_token) < 32
         ):
             raise ValueError("production metrics require a strong authentication token")

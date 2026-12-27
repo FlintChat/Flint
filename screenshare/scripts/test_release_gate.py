@@ -69,6 +69,14 @@ class ReleaseGateTests(unittest.TestCase):
             sha = run("rev-parse", "HEAD").stdout.strip()
             self.assertEqual(gate.changed_files(repo, sha), ["screenshare/client.rs"])
 
+    def test_release_jobs_bind_downstream_checkouts_to_gate_sha(self):
+        workflow = (ROOT / ".github/workflows/release-after-green.yml").read_text()
+        downstream = workflow.split("  build-windows:", 1)[1]
+        self.assertNotIn("ref: main", downstream)
+        self.assertGreaterEqual(
+            downstream.count("ref: ${{ needs.gate.outputs.release_sha }}"), 5
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

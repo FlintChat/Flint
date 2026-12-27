@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
 
@@ -12,7 +13,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.config import Settings
-from orbitchat.db.models import PushSubscription
+from orbitchat.db.models import DeviceSession, PushSubscription
 from orbitchat.realtime.schemas import RealtimeEvent
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,14 @@ class FirebasePush:
         rows = list(
             (
                 await session.scalars(
-                    select(PushSubscription).where(PushSubscription.user_id == recipient)
+                    select(PushSubscription)
+                    .join(DeviceSession, DeviceSession.id == PushSubscription.session_id)
+                    .where(
+                        PushSubscription.user_id == recipient,
+                        DeviceSession.user_id == recipient,
+                        DeviceSession.revoked_at.is_(None),
+                        DeviceSession.expires_at > datetime.now(UTC),
+                    )
                 )
             ).all()
         )

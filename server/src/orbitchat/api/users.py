@@ -4,7 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from orbitchat.api.dependencies import (
@@ -27,6 +27,8 @@ from orbitchat.users.schemas import (
 from orbitchat.users.service import UserService
 
 router = APIRouter(prefix="/users", tags=["users"])
+MAX_PUSH_SUBSCRIPTIONS_PER_SESSION = 3
+MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT = 5
 AUTH_ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorEnvelope, "description": "Authentication required"}
 }
@@ -75,12 +77,42 @@ async def register_push_subscription(
         raise ApiError(
             422, "push_platform_unsupported", "Only Android push subscriptions are supported"
         )
+    session_count = await session.scalar(
+        select(func.count(PushSubscription.id)).where(
+            PushSubscription.user_id == context.user.id,
+            PushSubscription.session_id == context.session.id,
+            PushSubscription.token != payload.token,
+        )
+    )
+    if session_count is not None and session_count >= MAX_PUSH_SUBSCRIPTIONS_PER_SESSION:
+        raise ApiError(
+            429,
+            "push_subscription_device_limit",
+            "Too many push subscriptions for this device",
+        )
+    account_count = await session.scalar(
+        select(func.count(PushSubscription.id)).where(
+            PushSubscription.user_id == context.user.id,
+            PushSubscription.token != payload.token,
+        )
+    )
+    if account_count is not None and account_count >= MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT:
+        raise ApiError(429, "push_subscription_account_limit", "Too many push subscriptions")
     await session.execute(
         insert(PushSubscription)
-        .values(user_id=context.user.id, token=payload.token, platform=payload.platform)
+        .values(
+            user_id=context.user.id,
+            session_id=context.session.id,
+            token=payload.token,
+            platform=payload.platform,
+        )
         .on_conflict_do_update(
             index_elements=[PushSubscription.token],
-            set_={"user_id": context.user.id, "platform": payload.platform},
+            set_={
+                "user_id": context.user.id,
+                "session_id": context.session.id,
+                "platform": payload.platform,
+            },
         )
     )
     await session.commit()
@@ -101,6 +133,7 @@ async def delete_push_subscription(
     subscription = await session.scalar(
         select(PushSubscription).where(
             PushSubscription.user_id == context.user.id,
+            PushSubscription.session_id == context.session.id,
             PushSubscription.token == payload.token,
         )
     )

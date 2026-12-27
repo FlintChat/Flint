@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from redis.exceptions import RedisError
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +28,7 @@ from orbitchat.db.models import (
     AccountState,
     DeviceSession,
     EventSequence,
+    PushSubscription,
     RefreshToken,
     User,
     UserProfile,
@@ -373,6 +374,9 @@ class AuthService:
             .where(RefreshToken.session_id == device_session.id, RefreshToken.revoked_at.is_(None))
             .values(revoked_at=now)
         )
+        await self.session.execute(
+            delete(PushSubscription).where(PushSubscription.session_id == device_session.id)
+        )
         add_audit_event(
             self.session,
             action="auth.logged_out",
@@ -398,6 +402,9 @@ class AuthService:
             update(RefreshToken)
             .where(RefreshToken.session_id.in_(session_ids), RefreshToken.revoked_at.is_(None))
             .values(revoked_at=now)
+        )
+        await self.session.execute(
+            delete(PushSubscription).where(PushSubscription.user_id == context.user.id)
         )
         add_audit_event(
             self.session,
@@ -443,6 +450,9 @@ class AuthService:
             update(RefreshToken)
             .where(RefreshToken.session_id == device_session.id, RefreshToken.revoked_at.is_(None))
             .values(revoked_at=now)
+        )
+        await self.session.execute(
+            delete(PushSubscription).where(PushSubscription.session_id == device_session.id)
         )
         add_audit_event(
             self.session,
@@ -511,6 +521,9 @@ class AuthService:
             update(RefreshToken)
             .where(RefreshToken.session_id.in_(other_sessions), RefreshToken.revoked_at.is_(None))
             .values(revoked_at=now)
+        )
+        await self.session.execute(
+            delete(PushSubscription).where(PushSubscription.session_id.in_(other_sessions))
         )
         add_audit_event(
             self.session,

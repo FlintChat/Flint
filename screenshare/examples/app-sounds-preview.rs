@@ -90,8 +90,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder =
         std::env::temp_dir().join(format!("flint-app-sounds-check-{}", std::process::id()));
     std::fs::create_dir(&folder)?;
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
     let bin = folder.join("bin");
     std::fs::create_dir_all(&bin)?;
+    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700))?;
     // Stand-ins for desktop chooser/player record the real integration arguments.
     std::fs::write(
         bin.join("zenity"),

@@ -66,8 +66,14 @@ fn render(window: &MinimalSoftwareWindow, path: &str) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
-    let folder = config_dir().join("screenshare");
+    let root = config_dir();
+    std::fs::create_dir(&root)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))?;
+    let folder = root.join("screenshare");
     std::fs::create_dir(&folder)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
     std::fs::write(
         folder.join("capture.json"),
         r#"{"resolution":"1920x1080","frame_rate":60,"capture_audio":false,"bitrate_bps":12000000,"codec":"av1"}"#,

@@ -10,8 +10,8 @@ import argparse
 import hashlib
 import json
 import os
-import subprocess
 import secrets
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 

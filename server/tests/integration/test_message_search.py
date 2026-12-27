@@ -157,6 +157,9 @@ def test_text_search_is_permission_scoped_and_describes_results(api_client: Test
         other_server,
         None,
     }
+    assert api_client.post(f"/api/v1/blocks/{aid}", headers=authorization(b)).status_code == 204
+    blocked_name = _search(api_client, b, q="needle").json()["items"][0]["scope_name"]
+    assert blocked_name == "Direct conversation"
 
     assert _search(api_client, b, channel_id=secret).status_code == 404
     assert _search(api_client, b, channel_id=hidden, q="needle").status_code == 404

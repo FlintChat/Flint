@@ -129,6 +129,19 @@ class MessageSearchService:
                     .where(
                         DirectConversationParticipant.conversation_id.in_(conversation_ids),
                         DirectConversationParticipant.user_id != user_id,
+                        User.state == AccountState.ACTIVE,
+                        ~exists().where(
+                            or_(
+                                and_(
+                                    UserBlock.blocker_id == user_id,
+                                    UserBlock.blocked_id == User.id,
+                                ),
+                                and_(
+                                    UserBlock.blocker_id == User.id,
+                                    UserBlock.blocked_id == user_id,
+                                ),
+                            )
+                        ),
                     )
                     .order_by(User.display_name)
                 )

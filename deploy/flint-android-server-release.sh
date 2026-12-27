@@ -14,7 +14,6 @@ flock -n 9 || { echo "another Android release is running" >&2; exit 75; }
 git -C "$repo_root" fetch --prune --no-tags origin main "$sha" 2>/dev/null || true
 git -C "$repo_root" cat-file -e "$sha^{commit}" 2>/dev/null || git -C "$repo_root" fetch --no-tags origin "$sha"
 git -C "$repo_root" worktree add --detach "$worktree" "$sha"
-trap 'git -C "$repo_root" worktree remove --force "$worktree" >/dev/null 2>&1 || true' EXIT
 live_version=$(curl --fail --silent --show-error https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
 live_code=$(curl --fail --silent --show-error https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version_code"])')
 read -r version code < <(python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$worktree/screenshare/android/kotlin/gradle.properties" "$live_version" "$live_code" <<'PY'

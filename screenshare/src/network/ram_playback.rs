@@ -575,6 +575,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn decoder_input_keeps_capability_url_out_of_argv() {
+        let (stream, _state, server) = fixture().await;
+        let path = std::path::Path::new(&stream.url);
+        let mut command = crate::process::playback_command("ffmpeg", path);
+        crate::process::playback_input(&mut command, path);
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.iter().any(|arg| arg == "pipe:0"));
+        assert!(!args.iter().any(|arg| arg.contains(&stream.url)));
+        drop(stream);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn incomplete_header_is_closed_by_the_whole_header_deadline() {
         let (stream, _state, server) = fixture().await;
         let url = url::Url::parse(&stream.url).unwrap();
@@ -753,7 +769,7 @@ mod tests {
                 "-v",
                 "error",
                 "-i",
-                &url,
+                "pipe:0",
                 "-frames:v",
                 "1",
                 "-pix_fmt",
@@ -764,6 +780,7 @@ mod tests {
             ]);
             crate::process::run_ram_preview(
                 &mut cmd,
+                std::path::Path::new(&url),
                 Duration::from_secs(15),
                 &AtomicBool::new(false),
                 64 * 48 * 4,

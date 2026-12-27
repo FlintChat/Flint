@@ -298,13 +298,13 @@ internal class OrbitApi(
                      query: Map<String, String> = emptyMap(), idempotencyKey: String? = null,
                      expectedGeneration: Long? = null): JSONObject {
         val url = endpoint(path, query)
-        return authenticated({ credential ->
+        return authenticated(expectedGeneration) { credential ->
             val requestBody = body?.toString()?.toRequestBody(json)
             val builder = request(url, credential)
             idempotencyKey?.let { builder.header("Idempotency-Key", it) }
             builder.method(method, requestBody ?: if (method in listOf("POST", "PUT", "PATCH")) ByteArray(0).toRequestBody() else null)
             http.newCall(builder.build()).execute().use(::responseJson)
-        }, expectedGeneration)
+        }
     }
 
     suspend fun setMessageReaction(id: String, emoji: String, remove: Boolean) {
@@ -323,7 +323,9 @@ internal class OrbitApi(
             .put("token", token).put("platform", "android"))
     }
 
-    private suspend fun <T> authenticated(action: (String) -> T, expectedGeneration: Long? = null): T {
+    private suspend fun <T> authenticated(action: (String) -> T): T = authenticated(null, action)
+
+    private suspend fun <T> authenticated(expectedGeneration: Long?, action: (String) -> T): T {
         val generation = expectedGeneration ?: authGeneration.get()
         val current = token(expectedGeneration = generation)
         return try {

@@ -14,13 +14,17 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use screenshare::ui::*;
 #[path = "../src/capture.rs"]
 mod capture;
 #[path = "../src/chat.rs"]
 pub mod chat;
 fn config_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("flint-settings-check-{}", std::process::id()))
+    std::env::var_os("FLINT_PREVIEW_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("flint-settings-check-{}", std::process::id())))
 }
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
@@ -66,10 +70,11 @@ fn render(window: &MinimalSoftwareWindow, path: &str) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
-    let root = config_dir();
-    std::fs::create_dir(&root)?;
-    #[cfg(unix)]
-    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))?;
+    let workspace = tempfile::Builder::new()
+        .prefix("flint-settings-check-")
+        .tempdir()?;
+    let root = workspace.path().to_path_buf();
+    std::env::set_var("FLINT_PREVIEW_CONFIG_DIR", &root);
     let folder = root.join("screenshare");
     std::fs::create_dir(&folder)?;
     #[cfg(unix)]
@@ -151,7 +156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "NOT RUN: physical microphone acceptance; headless checks do not open host devices."
         );
     }
-    std::fs::remove_dir_all(config_dir())?;
+    drop(workspace);
     println!("Verified developer toggle, audio sliders, persisted audio/camera preferences, old settings compatibility, responsive settings.");
     Ok(())
 }

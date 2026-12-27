@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import and_, exists, or_, select
@@ -44,7 +44,7 @@ async def project_event(
             if reply_id is not None:
                 target = await session.get(Message, reply_id, populate_existing=True)
                 if target is None or target.deleted_at is not None:
-                    sanitized = dict(snapshot)
+                    sanitized = dict(cast(dict[str, Any], snapshot))
                     sanitized["reply"] = {
                         "id": str(reply_id),
                         "author_id": None,

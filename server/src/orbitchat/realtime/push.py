@@ -118,9 +118,7 @@ class FirebasePush:
             ).all()
         )
         for subscription in rows:
-            ok = await asyncio.to_thread(
-                self._send, subscription.token, conversation, message_id
-            )
+            ok = await asyncio.to_thread(self._send, subscription.token, conversation, message_id)
             if ok is False:
                 await session.execute(
                     delete(PushSubscription).where(PushSubscription.id == subscription.id)

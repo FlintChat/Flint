@@ -39,7 +39,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_push_subscriptions_session", table_name="push_subscriptions")
-    op.drop_constraint(
-        "fk_push_subscriptions_session", "push_subscriptions", type_="foreignkey"
-    )
+    op.drop_constraint("fk_push_subscriptions_session", "push_subscriptions", type_="foreignkey")
     op.drop_column("push_subscriptions", "session_id")

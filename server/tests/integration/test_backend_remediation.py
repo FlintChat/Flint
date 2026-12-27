@@ -38,6 +38,7 @@ async def test_push_registration_is_bound_and_revoked_with_device_session(
         )
         db = Database(integration_settings)
         try:
+
             async def read_subscription() -> tuple[UUID, UUID] | None:
                 async with db.sessions() as session:
                     row = await session.scalar(
@@ -53,6 +54,7 @@ async def test_push_registration_is_bound_and_revoked_with_device_session(
         assert client.post("/api/v1/auth/logout", headers=authorization(access)).status_code == 204
         db = Database(integration_settings)
         try:
+
             async def count_subscriptions() -> int:
                 async with db.sessions() as session:
                     return int(await session.scalar(select(func.count(PushSubscription.id))) or 0)

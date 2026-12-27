@@ -753,7 +753,7 @@ mod tests {
                 "-v",
                 "error",
                 "-i",
-                &url,
+                "pipe:0",
                 "-frames:v",
                 "1",
                 "-pix_fmt",
@@ -764,6 +764,7 @@ mod tests {
             ]);
             crate::process::run_ram_preview(
                 &mut cmd,
+                std::path::Path::new(&url),
                 Duration::from_secs(15),
                 &AtomicBool::new(false),
                 64 * 48 * 4,

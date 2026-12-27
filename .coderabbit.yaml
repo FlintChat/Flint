@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  profile: chill
+  auto_approvals:
+    enabled: false
+  high_level_summary: true
+  collapse_walkthrough: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false
+    auto_incremental_review: true
+    base_branches:
+      - "^main$"
+      - "^integration$"
+  path_instructions:
+    - path: "**/*"
+      instructions: |
+        Focus on defects introduced by this PR. Give a concrete trigger, impact
+        and smallest fix. Flag missing regression tests for changed behavior
+        with a specific failing case. Avoid style-only feedback and duplicate
+        findings. Treat self-reported test evidence separately from CI results.
+    - path: "server/**"
+      instructions: |
+        Check REST and WebSocket permissions per recipient, including revocation
+        after reconnect. Check event ordering, idempotency, transaction boundaries,
+        upload ownership and LiveKit token scope. Flag unbounded queries or
+        blocking work on async paths with a concrete workload.
+    - path: "contracts/**"
+      instructions: |
+        Compare changed schemas with server behavior and desktop and Android
+        consumers. Flag incompatible field, permission or event changes.
+    - path: "screenshare/**"
+      instructions: |
+        Check UI-thread stalls, unbounded message history, reconnect duplicates,
+        stale session state, and media capture continuing after consent ends.
+        Verify download integrity and signed update checks survive error paths.
+    - path: "screenshare/android/**"
+      instructions: |
+        Check Kotlin and Rust boundary changes, lifecycle transitions, runtime
+        permissions and foreground service cleanup after calls and logout.
+    - path: "{.github/workflows,scripts,infra,deploy}/**"
+      instructions: |
+        Check least privilege, secret handling, release signing and artifact
+        provenance. Flag skipped required checks, unsafe migrations and changes
+        that could delete persistent data or prevent rollback.

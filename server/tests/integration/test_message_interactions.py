@@ -132,8 +132,8 @@ def test_reply_preview_is_persisted_batched_and_unavailable_after_delete(
 
 def test_two_identities_reactions_reply_and_reconnect(realtime_client: TestClient) -> None:
     client = realtime_client
-    a, aid = _account(client, "live_reaction_a")
-    b, bid = _account(client, "live_reaction_b")
+    a, _aid = _account(client, "live_reaction_a")
+    b, _bid = _account(client, "live_reaction_b")
     _, channel, _ = _community_with_member(client, a, b)
     ma, wa, _ = _open_and_replay(client, a)
     mb, wb, _ = _open_and_replay(client, b)
@@ -144,16 +144,20 @@ def test_two_identities_reactions_reply_and_reconnect(realtime_client: TestClien
         base = f"/api/v1/messages/{original['id']}/reactions"
         client.post(base, headers=authorization(a), json={"emoji": "👍"})
         _receive_type(wa, "reaction.added")
-        assert _receive_type(wb, "reaction.added")["data"]["message"]["reactions_revision"] == 1
+        added = _receive_type(wb, "reaction.added")
+        assert added["data"]["reactions_revision"] == 1
+        assert "message" not in added["data"]
         client.post(base, headers=authorization(b), json={"emoji": "👍"})
         event = _receive_type(wa, "reaction.added")
-        assert {r["user_id"] for r in event["data"]["message"]["reactions"]} == {aid, bid}
+        assert event["data"]["reactions_revision"] == 2
+        assert "message" not in event["data"]
         last_b = _receive_type(wb, "reaction.added")["sequence"]
         mb.__exit__(None, None, None)
         mb = None
         client.delete(base + "/" + quote("👍"), headers=authorization(a))
         removed = _receive_type(wa, "reaction.removed")
-        assert [r["user_id"] for r in removed["data"]["message"]["reactions"]] == [bid]
+        assert removed["data"]["reactions_revision"] == 3
+        assert "message" not in removed["data"]
         reply = _message(
             client, channel, a, "Live reply", "live-reply", reply_to_id=original["id"]
         ).json()
@@ -166,7 +170,8 @@ def test_two_identities_reactions_reply_and_reconnect(realtime_client: TestClien
         ) as resumed:
             assert resumed.receive_json()["type"] == "connection.ready"
             replayed = _receive_type(resumed, "reaction.removed")
-            assert replayed["data"]["message"]["reactions_revision"] == 3
+            assert replayed["data"]["reactions_revision"] == 3
+            assert "message" not in replayed["data"]
             assert _receive_type(resumed, "message.created")["data"]["message"]["id"] == reply["id"]
         final = client.get(f"/api/v1/messages/{original['id']}", headers=authorization(b)).json()
         assert final["reactions_revision"] == 3

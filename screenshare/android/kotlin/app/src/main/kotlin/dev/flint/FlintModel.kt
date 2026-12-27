@@ -1410,7 +1410,7 @@ internal class FlintModel private constructor(
         val staged = stageOne(uri)
         try {
             if (started != epoch || startedAuthGeneration != api.authenticationGeneration()) return@action
-            val id = api.upload("", staged, "avatar")
+            val id = api.upload("", staged, "avatar", expectedGeneration = startedAuthGeneration)
             if (started != epoch || startedAuthGeneration != api.authenticationGeneration()) return@action
             val field = if (banner) "banner_upload_id" else "avatar_upload_id"
             val person = Person.from(api.call("PATCH", "users/me", JSONObject().put(field, id)))

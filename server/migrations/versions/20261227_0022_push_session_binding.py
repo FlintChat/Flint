@@ -9,22 +9,9 @@ down_revision = "20261220_0021"
 
 def upgrade() -> None:
     op.add_column("push_subscriptions", sa.Column("session_id", sa.Uuid(), nullable=True))
-    op.execute(
-        sa.text(
-            """
-            UPDATE push_subscriptions AS push
-            SET session_id = (
-                SELECT device.id
-                FROM device_sessions AS device
-                WHERE device.user_id = push.user_id
-                WHERE device.expires_at > now()
-                ORDER BY (device.revoked_at IS NULL) DESC, device.last_used_at DESC, device.id DESC
-                LIMIT 1
-            )
-            """
-        )
-    )
-    op.execute(sa.text("DELETE FROM push_subscriptions WHERE session_id IS NULL"))
+    # Legacy rows have no trustworthy token-to-session mapping. Invalidate them
+    # and require each active device to register again under its current session.
+    op.execute(sa.text("DELETE FROM push_subscriptions"))
     op.alter_column("push_subscriptions", "session_id", nullable=False)
     op.create_foreign_key(
         "fk_push_subscriptions_session",

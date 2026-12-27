@@ -210,6 +210,8 @@ class OutboxPublisher:
                     envelope_by_event = {event.id: outbox_event_envelope(event) for event in events}
                     for event in events:
                         try:
+                            if event.event_type != "message.created":
+                                continue
                             # Push delivery runs in a bounded worker queue with its own
                             # database session. The worker rechecks current authorization
                             # immediately before constructing the provider payload.

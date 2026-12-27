@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
@@ -14,7 +15,7 @@ from orbitchat.api.dependencies import (
     SettingsDependency,
 )
 from orbitchat.core.errors import ApiError, ErrorEnvelope
-from orbitchat.db.models import PushSubscription
+from orbitchat.db.models import DeviceSession, PushSubscription
 from orbitchat.users.schemas import (
     PublicUserProfileResponse,
     PushSubscriptionRequest,
@@ -83,14 +84,18 @@ async def register_push_subscription(
         )
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
-        {"key": f"push-subscriptions:{context.user.id}:{context.session.id}"},
+        {"key": f"push-subscriptions:{context.user.id}"},
     )
     session_count = await session.scalar(
-        select(func.count(PushSubscription.id)).where(
+        select(func.count(PushSubscription.id))
+        .where(
             PushSubscription.user_id == context.user.id,
             PushSubscription.session_id == context.session.id,
             PushSubscription.token != payload.token,
+            DeviceSession.revoked_at.is_(None),
+            DeviceSession.expires_at > datetime.now(UTC),
         )
+        .join(DeviceSession, DeviceSession.id == PushSubscription.session_id)
     )
     if session_count is not None and session_count >= MAX_PUSH_SUBSCRIPTIONS_PER_SESSION:
         raise ApiError(
@@ -99,9 +104,13 @@ async def register_push_subscription(
             "Too many push subscriptions for this device",
         )
     account_count = await session.scalar(
-        select(func.count(PushSubscription.id)).where(
+        select(func.count(PushSubscription.id))
+        .join(DeviceSession, DeviceSession.id == PushSubscription.session_id)
+        .where(
             PushSubscription.user_id == context.user.id,
             PushSubscription.token != payload.token,
+            DeviceSession.revoked_at.is_(None),
+            DeviceSession.expires_at > datetime.now(UTC),
         )
     )
     if account_count is not None and account_count >= MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT:

@@ -84,6 +84,8 @@ def inspect_package(package, trust, require_installer_lifecycle=True):
         raise ValueError("Unsupported native marker fields or hash representation")
     if any(not name.isascii() for name in files):
         raise ValueError("Native installer paths must match the ASCII managed namespace")
+    if any(any(character in name for character in "{}") for name in files):
+        raise ValueError("Native installer paths must not contain Inno preprocessor delimiters")
     version = marker["version"]
     if not VERSION.fullmatch(version) or len(version) > 64:
         raise ValueError("Installer requires a canonical major.minor.patch native release version")

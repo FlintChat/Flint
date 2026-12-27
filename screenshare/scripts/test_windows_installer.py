@@ -91,7 +91,7 @@ class InstallerTests(unittest.TestCase):
                     module.inspect_package(package, cfg)
 
     def test_unknown_traversal_and_case_alias_entries_are_rejected(self):
-        for name in ["operator.txt", "../outside", "flint.exe", "runtime/CON", "uninstall/unins000.exe"]:
+        for name in ["operator.txt", "../outside", "flint.exe", "runtime/CON", "uninstall/unins000.exe", "{Exec('bad')}.txt"]:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
                 package, cfg = archive(Path(temporary), extra=name)
                 with self.assertRaises(ValueError):

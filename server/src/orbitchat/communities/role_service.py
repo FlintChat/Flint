@@ -264,12 +264,12 @@ class RoleService:
     async def _authorize_assignment(
         self,
         context: AuthContext,
-        server_id: UUID,
+        actor: PermissionContext,
         member: ServerMember,
         role: ServerRole,
     ) -> None:
-        actor = await self._actor(context, server_id)
         self._require_below_actor(actor, context.user.id, role.position)
+        self._require_grant_subset(actor, context.user.id, role.permissions)
         if member.user_id == actor.server.owner_id:
             raise ApiError(403, "owner_protected", "The server owner cannot be role-managed")
         if actor.server.owner_id != context.user.id:
@@ -285,8 +285,9 @@ class RoleService:
         role_id: UUID,
         request_id: str,
     ) -> None:
+        actor = await self._actor(context, server_id)
         member, role = await self._member_and_role(server_id, member_id, role_id)
-        await self._authorize_assignment(context, server_id, member, role)
+        await self._authorize_assignment(context, actor, member, role)
         now = datetime.now(UTC)
         await self.session.execute(
             insert(ServerMemberRole)
@@ -306,8 +307,9 @@ class RoleService:
         role_id: UUID,
         request_id: str,
     ) -> None:
+        actor = await self._actor(context, server_id)
         member, role = await self._member_and_role(server_id, member_id, role_id)
-        await self._authorize_assignment(context, server_id, member, role)
+        await self._authorize_assignment(context, actor, member, role)
         await self.session.execute(
             delete(ServerMemberRole).where(
                 ServerMemberRole.member_id == member.id, ServerMemberRole.role_id == role.id

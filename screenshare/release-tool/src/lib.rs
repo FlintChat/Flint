@@ -173,7 +173,18 @@ pub fn verify_windows_package_publisher_for_profile(
     let temporary = tempfile::tempdir()?;
     let names =
         orbitchat_update_core::layout::windows_names(|name| zip.file_names().any(|n| n.is_ok_and(|n| n == name)));
-    for name in names {
+    let selected: std::collections::BTreeSet<&str> = names.into_iter().collect();
+    for alias in orbitchat_update_core::layout::WINDOWS
+        .into_iter()
+        .chain(orbitchat_update_core::layout::WINDOWS_LEGACY)
+    {
+        if zip.file_names().any(|entry| entry.is_ok_and(|name| name == alias))
+            && !selected.contains(alias)
+        {
+            return Err(error("Unsupported Windows executable alias in native ZIP"));
+        }
+    }
+    for name in selected {
         let entry = zip
             .by_name(name)
             .map_err(|_| error("Native executable missing"))?;

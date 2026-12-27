@@ -36,6 +36,7 @@ from orbitchat.permissions.service import (
     evaluate_permissions,
     require_permission,
     users_with_permission,
+    validate_permission_bits,
 )
 from orbitchat.realtime.outbox import enqueue_events
 from orbitchat.uploads.lifecycle import retire_message_files
@@ -232,13 +233,22 @@ class ChannelService:
             candidate = await self._channel(channel_id)
             await self._lock_server_order(candidate.server_id)
         channel = await self._channel(channel_id, lock=True)
-        await require_permission(
+        actor = await require_permission(
             self.session,
             server_id=channel.server_id,
             user_id=context.user.id,
             permission=Permission.MANAGE_CHANNELS,
             channel=channel,
         )
+        validate_permission_bits(payload.allow_permissions)
+        validate_permission_bits(payload.deny_permissions)
+        if (
+            actor.server.owner_id != context.user.id
+            and payload.allow_permissions & ~actor.permissions
+        ):
+            raise ApiError(
+                403, "permission_escalation_denied", "Cannot grant unavailable permissions"
+            )
         previous_slowmode_seconds = (
             channel.slowmode_seconds if "slowmode_seconds" in fields else None
         )

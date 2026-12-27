@@ -64,11 +64,16 @@ internal data class Attachment(
     // Older servers store WebP as a generic download. The decoder still verifies the bytes.
     val genericWebp get() = name.endsWith(".webp", ignoreCase = true) &&
         (type.isBlank() || type.substringBefore(';').trim().equals("application/octet-stream", ignoreCase = true))
+    // Older servers stored video claims as opaque files before the expanded MIME policy.
+    // Keep those attachments visible and playable based on their trusted filename extension.
+    val genericVideo get() = name.substringAfterLast('.', "").lowercase() in
+        setOf("3gp", "3g2", "avi", "flv", "m2v", "mkv", "mov", "mpe", "mpeg", "mpg", "ogv", "wmv") &&
+        (type.isBlank() || type.substringBefore(';').trim().equals("application/octet-stream", ignoreCase = true))
     val image get() = type.startsWith("image/", ignoreCase = true) || genericWebp
     val legacyVoice get() = name.equals(LEGACY_VOICE_MESSAGE_NAME, ignoreCase = true) &&
         (type == "application/octet-stream" || type == "video/mp4" || type.startsWith("audio/"))
     val voiceMessage get() = voiceDurationMs != null || legacyVoice || name == VOICE_MESSAGE_NAME && type == VOICE_MIME
-    val video get() = type.startsWith("video/") && !voiceMessage
+    val video get() = (type.startsWith("video/") || genericVideo) && !voiceMessage
     val audio get() = type.startsWith("audio/") || voiceMessage
     val playable get() = video || audio
     companion object {

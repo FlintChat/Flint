@@ -83,6 +83,13 @@ class ChatReceiptsTest {
     }
 
     @Test
+    fun opaqueMovAttachmentsRemainVisibleAsVideoForOlderServers() {
+        val mov = Attachment("mov", "sample.MOV", "application/octet-stream", 10, "")
+        assertTrue(mov.video)
+        assertTrue(mov.playable)
+    }
+
+    @Test
     fun onlyMessageNotificationsAreEligibleForCleanup() {
         assertEquals("dm", MessageNotifier.messageTag(1802, "flint_messages", "dm"))
         assertNull(MessageNotifier.messageTag(1802, "calls", "dm"))

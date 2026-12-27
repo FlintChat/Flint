@@ -90,6 +90,7 @@ class FirebasePush:
                     projected = await project_event(session, recipient, event)
                     if projected.type == event.type:
                         await self.deliver(session, recipient, projected)
+                        await session.commit()
             except Exception:
                 logger.exception("fcm_delivery_worker_failed", extra={"recipient": str(recipient)})
             finally:

@@ -69,8 +69,9 @@ jobs:
           if-no-files-found: error
   windows:
     name: Headless windows-2022
-    needs: windows-tests
-    if: always()
+    # Run independently of the workspace shards on its own hosted runner. This
+    # overlaps the expensive headless checks with the client/support builds and
+    # keeps runner-minutes unchanged.
     runs-on: windows-2022
     timeout-minutes: 120
     steps:
@@ -99,10 +100,6 @@ jobs:
           key: screenshare-${{ runner.os }}-rust198-trimmed-v4-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
           restore-keys: |
             screenshare-${{ runner.os }}-rust198-trimmed-v4-
-      - name: Require all workspace shards
-        if: needs.windows-tests.result != 'success'
-        shell: pwsh
-        run: throw "Windows workspace test shard failed"
       - name: Real Slint headless updater controller
         env:
           ORBITCHAT_EVIDENCE_SUITE: updater-ui
@@ -202,8 +199,9 @@ jobs:
           if-no-files-found: error
   linux:
     name: Headless ubuntu-24.04
-    needs: linux-tests
-    if: always()
+    # Run independently of the workspace shards on its own hosted runner. This
+    # overlaps the expensive headless checks with the client/support builds and
+    # keeps runner-minutes unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -254,10 +252,6 @@ jobs:
           key: screenshare-${{ runner.os }}-rust198-clang21-trimmed-v3-${{ hashFiles('screenshare/Cargo.lock', '.cargo/config.toml') }}
           restore-keys: |
             screenshare-${{ runner.os }}-rust198-clang21-trimmed-v3-
-      - name: Require all workspace shards
-        if: needs.linux-tests.result != 'success'
-        shell: bash
-        run: test "${{ needs.linux-tests.result }}" = success
       - name: Native Qt file drop (offscreen)
         env:
           ORBITCHAT_EVIDENCE_SUITE: native-file-drop

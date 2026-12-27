@@ -65,7 +65,11 @@ async def update_me(
     "/me/push-subscriptions",
     response_model=PushSubscriptionResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={**AUTH_ERRORS, 422: {"model": ErrorEnvelope, "description": "Invalid push token"}},
+    responses={
+        **AUTH_ERRORS,
+        422: {"model": ErrorEnvelope, "description": "Invalid push token"},
+        429: {"model": ErrorEnvelope, "description": "Push subscription limit exceeded"},
+    },
     operation_id="usersRegisterPushSubscription",
 )
 async def register_push_subscription(

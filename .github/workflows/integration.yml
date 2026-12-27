@@ -30,6 +30,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - run: docker compose --env-file .env.example -f compose.yaml -f compose.test.yaml config --quiet
+      - name: Validate Compose configuration with ephemeral credentials
+        run: |
+          export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          export MINIO_ROOT_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export LIVEKIT_API_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          docker compose --env-file .env.example -f compose.yaml -f compose.test.yaml config --quiet
 # New client integration jobs are pending implementation.
 # Backend integration remains in backend.yml and compose.test.yaml.

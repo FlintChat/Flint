@@ -105,16 +105,32 @@ jobs:
       - name: Build immutable runtime and test images
         working-directory: .
         run: |
+          docker buildx inspect --bootstrap >/dev/null 2>&1 || docker buildx create --use --name orbitchat-ci-builder
+          scope_base="${GITHUB_REPOSITORY//\//-}-${GITHUB_REF_NAME}"
+          cache_to_backend=()
+          cache_to_backend_test=()
+          cache_to_minio=()
+          cache_to_minio_bootstrap=()
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            cache_to_backend+=(--cache-to "type=gha,mode=max,scope=${scope_base}-backend")
+            cache_to_backend_test+=(--cache-to "type=gha,mode=max,scope=${scope_base}-backend-test")
+            cache_to_minio+=(--cache-to "type=gha,mode=max,scope=${scope_base}-minio")
+            cache_to_minio_bootstrap+=(--cache-to "type=gha,mode=max,scope=${scope_base}-minio-bootstrap")
+          fi
           # Build the two backend images alongside the smaller storage images.
           # Reap both lanes on failure and require all four builds before any tests.
           (
-            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci server &&
-            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci server
+            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci \
+              --cache-from "type=gha,scope=${scope_base}-backend" "${cache_to_backend[@]}" --load server &&
+            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci \
+              --cache-from "type=gha,scope=${scope_base}-backend-test" "${cache_to_backend_test[@]}" --load server
           ) &
           backend=$!
           (
-            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" infra/minio &&
-            docker build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" infra/minio
+            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" \
+              --cache-from "type=gha,scope=${scope_base}-minio" "${cache_to_minio[@]}" --load infra/minio &&
+            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" \
+              --cache-from "type=gha,scope=${scope_base}-minio-bootstrap" "${cache_to_minio_bootstrap[@]}" --load infra/minio
           ) &
           storage=$!
           failed=0

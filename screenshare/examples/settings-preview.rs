@@ -67,7 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
     let folder = config_dir().join("screenshare");
-    std::fs::create_dir_all(&folder)?;
+    std::fs::create_dir(&folder)?;
     std::fs::write(
         folder.join("capture.json"),
         r#"{"resolution":"1920x1080","frame_rate":60,"capture_audio":false,"bitrate_bps":12000000,"codec":"av1"}"#,

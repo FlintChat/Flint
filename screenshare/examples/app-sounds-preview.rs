@@ -89,10 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = AppWindow::new()?;
     let folder =
         std::env::temp_dir().join(format!("flint-app-sounds-check-{}", std::process::id()));
-    if folder.exists() {
-        std::fs::remove_dir_all(&folder)?;
-    }
-    std::fs::create_dir_all(&folder)?;
+    std::fs::create_dir(&folder)?;
     let bin = folder.join("bin");
     std::fs::create_dir_all(&bin)?;
     // Stand-ins for desktop chooser/player record the real integration arguments.

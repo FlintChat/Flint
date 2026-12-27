@@ -254,7 +254,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         use std::os::unix::fs::PermissionsExt;
         let folder =
             std::env::temp_dir().join(format!("flint-download-dialog-{}", std::process::id()));
-        std::fs::create_dir_all(&folder)?;
+        std::fs::create_dir(&folder)?;
         let chooser = folder.join("zenity");
         std::fs::write(
             &chooser,

@@ -350,17 +350,18 @@ async fn serve(
     source: &Source,
 ) -> Result<(), ApiError> {
     let io_error = || ApiError::local("playback_socket", "Playback reader disconnected");
-    let mut request = Vec::new();
-    while !request.ends_with(b"\r\n\r\n") {
-        if request.len() >= 8192 {
-            return Err(io_error());
+    let request = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            if request.len() >= 8192 {
+                return Err(io_error());
+            }
+            request.push(socket.read_u8().await.map_err(|_| io_error())?);
         }
-        let byte = tokio::time::timeout(Duration::from_secs(5), socket.read_u8())
-            .await
-            .map_err(|_| io_error())?
-            .map_err(|_| io_error())?;
-        request.push(byte);
-    }
+        Ok::<Vec<u8>, ApiError>(request)
+    })
+    .await
+    .map_err(|_| io_error())??;
     let request = std::str::from_utf8(&request).map_err(|_| io_error())?;
     let mut lines = request.split("\r\n");
     let line = lines.next().unwrap_or_default();

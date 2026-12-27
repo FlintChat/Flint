@@ -574,6 +574,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn decoder_input_keeps_capability_url_out_of_argv() {
+        let (stream, _state, server) = fixture().await;
+        let path = std::path::Path::new(&stream.url);
+        let mut command = crate::process::playback_command("ffmpeg", path);
+        crate::process::playback_input(&mut command, path);
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.iter().any(|arg| arg == "pipe:0"));
+        assert!(!args.iter().any(|arg| arg.contains(&stream.url)));
+        drop(stream);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn ram_playback_starts_with_one_block_and_enforces_memory_pause_auth_and_cleanup() {
         let (stream, state, server) = fixture().await;
         let client = Client::builder().no_proxy().build().unwrap();

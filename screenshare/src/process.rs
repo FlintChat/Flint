@@ -98,17 +98,62 @@ pub fn playback_command(name: &str, path: &std::path::Path) -> std::process::Com
     cmd
 }
 
+/// Keep the capability URL inside the client. Ram playback is fed to the
+/// decoder over stdin, so the child command line contains only `pipe:0`.
+pub fn playback_input(command: &mut std::process::Command, path: &std::path::Path) {
+    if is_ram_playback(path.to_string_lossy().as_ref()) {
+        command.arg("pipe:0");
+    } else {
+        command.arg(path);
+    }
+}
+
+/// Spawn a decoder and stream a client-owned RamPlayback URL into its stdin.
+/// The URL never crosses the process argument boundary.
+pub fn spawn_playback(
+    command: &mut std::process::Command,
+    path: &std::path::Path,
+) -> Result<std::process::Child, String> {
+    if !is_ram_playback(path.to_string_lossy().as_ref()) {
+        return command.spawn().map_err(|error| error.to_string());
+    }
+    use std::process::Stdio;
+    command.stdin(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let mut input = child.stdin.take().ok_or("Media decoder stdin unavailable")?;
+    let url = path.to_string_lossy().into_owned();
+    std::thread::spawn(move || {
+        let result = (|| -> Result<(), String> {
+            let client = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .timeout(std::time::Duration::from_secs(40))
+                .build()
+                .map_err(|error| error.to_string())?;
+            let mut response = client
+                .get(url)
+                .send()
+                .map_err(|error| error.to_string())?
+                .error_for_status()
+                .map_err(|error| error.to_string())?;
+            std::io::copy(&mut response, &mut input).map_err(|error| error.to_string())?;
+            Ok(())
+        })();
+        let _ = result;
+    });
+    Ok(child)
+}
+
 pub fn is_ram_playback(value: &str) -> bool {
     screenshare::network::api::is_ram_playback(value)
 }
 
 /// Metadata and first-frame output for streamed media must not use a disk spool.
-pub fn run_ram_preview(command: &mut std::process::Command, timeout: std::time::Duration,
-    cancel: &std::sync::atomic::AtomicBool, limit: usize) -> Result<Vec<u8>, String> {
+pub fn run_ram_preview(command: &mut std::process::Command, path: &std::path::Path,
+    timeout: std::time::Duration, cancel: &std::sync::atomic::AtomicBool, limit: usize) -> Result<Vec<u8>, String> {
     use std::{io::Read, process::Stdio, sync::atomic::Ordering, time::{Duration,Instant}};
     if cancel.load(Ordering::Acquire) {return Err("Preview cancelled".into());}
-    command.stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped());
-    let mut child=command.spawn().map_err(|_|"Could not start media decoder")?;
+    command.stderr(Stdio::null()).stdout(Stdio::piped());
+    let mut child=spawn_playback(command, path).map_err(|_|"Could not start media decoder")?;
     let stdout=child.stdout.take().ok_or("Media decoder pipe unavailable")?;
     let reader=std::thread::spawn(move || {
         let mut bytes=Vec::new();

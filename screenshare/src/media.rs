@@ -26,7 +26,7 @@ pub fn kind(path: &Path) -> &'static str {
 }
 
 fn decoder(path: &Path, position: f32) -> Command {
-    let mut cmd = crate::process::local_media_command("ffmpeg");
+    let mut cmd = crate::process::playback_command("ffmpeg", path);
     cmd.args([
         "-v",
         "error",
@@ -36,7 +36,9 @@ fn decoder(path: &Path, position: f32) -> Command {
         "-ss",
         &position.to_string(),
     ]);
-    cmd.arg("-i").arg(path).args([
+    cmd.arg("-i");
+    crate::process::playback_input(&mut cmd, path);
+    cmd.args([
         "-an",
         "-vf",
         "fps=20,scale=1280:720:force_original_aspect_ratio=decrease:flags=lanczos,pad=1280:720:(ow-iw)/2:(oh-ih)/2",
@@ -60,7 +62,7 @@ fn preview(path: &Path) -> Result<Vec<u8>, String> {
 fn preview_cancel(path: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
     let mut cmd = decoder(path, 0.0);
     cmd.args(["-frames:v", "1", "pipe:1"]);
-    let bytes = crate::process::run_preview(&mut cmd, Duration::from_secs(8), cancel, FRAME_BYTES)?;
+    let bytes = media_prepare(&mut cmd, path, Duration::from_secs(8), cancel, FRAME_BYTES)?;
     if bytes.len() != FRAME_BYTES {
         return Err("Invalid preview frame".into());
     }
@@ -69,7 +71,7 @@ fn preview_cancel(path: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
 
 fn media_prepare(cmd: &mut Command, path: &Path, timeout: Duration, cancel: &AtomicBool, limit: usize) -> Result<Vec<u8>, String> {
     if crate::process::is_ram_playback(&path.to_string_lossy()) {
-        crate::process::run_ram_preview(cmd, timeout, cancel, limit)
+        crate::process::run_ram_preview(cmd, path, timeout, cancel, limit)
     } else {
         crate::process::run_preview(cmd, timeout, cancel, limit)
     }
@@ -98,7 +100,8 @@ fn probe_cancel(path: &Path, cancel: &AtomicBool) -> Result<Info, String> {
         "-of",
         "json",
     ])
-    .arg(path);
+    ;
+    crate::process::playback_input(&mut cmd, path);
     let bytes = media_prepare(&mut cmd, path, Duration::from_secs(30), cancel, 1024 * 1024)?;
     let json: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "Could not read media information.".to_string())?;
@@ -182,10 +185,10 @@ fn original_decoder(path: &Path, position: f32) -> Command {
         "2",
         "-ss",
         &position.to_string(),
-    ])
-    .arg("-i")
-    .arg(path)
-    .args(["-an", "-pix_fmt", "rgba", "-threads", "2", "-f", "rawvideo"]);
+    ]);
+    cmd.arg("-i");
+    crate::process::playback_input(&mut cmd, path);
+    cmd.args(["-an", "-pix_fmt", "rgba", "-threads", "2", "-f", "rawvideo"]);
     cmd.stdin(Stdio::null()).stderr(Stdio::null());
     cmd
 }
@@ -253,10 +256,10 @@ fn original_frame_cancel(
         "2",
         "-ss",
         &position.to_string(),
-    ])
-    .arg("-i")
-    .arg(path)
-    .args([
+    ]);
+    cmd.arg("-i");
+    crate::process::playback_input(&mut cmd, path);
+    cmd.args([
         "-frames:v",
         "1",
         "-f",
@@ -306,9 +309,9 @@ fn thumbnail(path: &Path, cancel: &AtomicBool) -> Result<screenshare::thumbnail:
         "-threads",
         "1",
         "-i",
-    ])
-    .arg(path)
-    .args([
+    ]);
+    crate::process::playback_input(&mut cmd, path);
+    cmd.args([
         "-an",
         "-vf",
         "scale=640:640:force_original_aspect_ratio=decrease:flags=lanczos",
@@ -478,16 +481,14 @@ impl Player {
                 .stderr(Stdio::null())
                 .spawn()
                 .map_err(|_| "Audio playback requires FFplay.")?;
-            let source = crate::process::playback_command("ffmpeg", &self.path)
-                .args(["-v", "error", "-nostdin", "-ss", &self.offset.to_string()])
-                .arg("-i")
-                .arg(&self.path)
-                .args(["-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"])
-                .stdin(Stdio::null())
+            let mut source = crate::process::playback_command("ffmpeg", &self.path);
+            source.args(["-v", "error", "-nostdin", "-ss", &self.offset.to_string()])
+                .arg("-i");
+            crate::process::playback_input(&mut source, &self.path);
+            source.args(["-vn", "-f", "s16le", "-ar", "48000", "-ac", "2", "pipe:1"])
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn();
-            let mut source = match source {
+                .stderr(Stdio::null());
+            let mut source = match crate::process::spawn_playback(&mut source, &self.path) {
                 Ok(source) => source,
                 Err(_) => {
                     let _ = output.kill();
@@ -516,7 +517,10 @@ impl Player {
         if kind(&self.path) == "video" {
             // Pace the decoded frames at 20fps; the pipe applies backpressure.
             let mut cmd = original_decoder(&self.path, self.offset);
-            let mut child = match cmd.arg("pipe:1").stdout(Stdio::piped()).spawn() {
+            let mut child = match crate::process::spawn_playback(
+                cmd.arg("pipe:1").stdout(Stdio::piped()),
+                &self.path,
+            ) {
                 Ok(child) => child,
                 Err(_) => {
                     self.stop();

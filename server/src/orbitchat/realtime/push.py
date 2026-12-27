@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
-from typing import Any, cast
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from google.auth.transport.requests import AuthorizedSession
@@ -12,8 +14,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from orbitchat.config import Settings
-from orbitchat.db.models import PushSubscription
+from orbitchat.db.models import DeviceSession, PushSubscription
+from orbitchat.realtime.authorization import project_event
 from orbitchat.realtime.schemas import RealtimeEvent
+
+if TYPE_CHECKING:
+    from orbitchat.db.session import Database
 
 logger = logging.getLogger(__name__)
 _SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
@@ -22,8 +28,11 @@ _SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 class FirebasePush:
     """Best-effort FCM sender. Missing credentials deliberately disables push."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, database: Database | None = None) -> None:
         self.project_id = settings.fcm_project_id
+        self.database = database
+        self._queue: asyncio.Queue[tuple[UUID, RealtimeEvent]] = asyncio.Queue(maxsize=256)
+        self._workers: list[asyncio.Task[None]] = []
         self._session: AuthorizedSession | None = None
         raw = settings.fcm_service_account_json
         if self.project_id and raw:
@@ -40,6 +49,49 @@ class FirebasePush:
     def enabled(self) -> bool:
         return bool(self.project_id and self._session)
 
+    async def start(self) -> None:
+        if not self.enabled or self.database is None or self._workers:
+            return
+        self._workers = [
+            asyncio.create_task(self._run_worker(), name=f"orbitchat-fcm-{index}")
+            for index in range(2)
+        ]
+
+    async def close(self) -> None:
+        if not self._workers:
+            return
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._queue.join(), timeout=2)
+        workers, self._workers = self._workers, []
+        for worker in workers:
+            worker.cancel()
+        await asyncio.gather(*workers, return_exceptions=True)
+
+    def enqueue(self, recipient: UUID, event: RealtimeEvent) -> bool:
+        if not self.enabled or self.database is None:
+            return False
+        try:
+            self._queue.put_nowait((recipient, event))
+        except asyncio.QueueFull:
+            logger.warning("fcm_delivery_queue_full", extra={"recipient": str(recipient)})
+            return False
+        return True
+
+    async def _run_worker(self) -> None:
+        if self.database is None:
+            return
+        while True:
+            recipient, event = await self._queue.get()
+            try:
+                async with self.database.sessions() as session:
+                    projected = await project_event(session, recipient, event)
+                    if projected.type == event.type:
+                        await self.deliver(session, recipient, projected)
+            except Exception:
+                logger.exception("fcm_delivery_worker_failed", extra={"recipient": str(recipient)})
+            finally:
+                self._queue.task_done()
+
     async def deliver(self, session: AsyncSession, recipient: UUID, event: RealtimeEvent) -> None:
         if not self.enabled or event.type != "message.created":
             return
@@ -54,14 +106,19 @@ class FirebasePush:
         rows = list(
             (
                 await session.scalars(
-                    select(PushSubscription).where(PushSubscription.user_id == recipient)
+                    select(PushSubscription)
+                    .join(DeviceSession, DeviceSession.id == PushSubscription.session_id)
+                    .where(
+                        PushSubscription.user_id == recipient,
+                        DeviceSession.user_id == recipient,
+                        DeviceSession.revoked_at.is_(None),
+                        DeviceSession.expires_at > datetime.now(UTC),
+                    )
                 )
             ).all()
         )
         for subscription in rows:
-            ok = await asyncio.to_thread(
-                self._send, subscription.token, conversation, message_id
-            )
+            ok = await asyncio.to_thread(self._send, subscription.token, conversation, message_id)
             if ok is False:
                 await session.execute(
                     delete(PushSubscription).where(PushSubscription.id == subscription.id)

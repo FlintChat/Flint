@@ -14,11 +14,6 @@ on:
       - "*.gradle"
       - "gradle.properties"
   workflow_dispatch:
-    inputs:
-      sha:
-        description: Full main commit SHA to verify and prepare
-        required: false
-        type: string
 
 permissions:
   actions: read
@@ -54,7 +49,7 @@ jobs:
       - name: Verify merged PR, author, scope, and exact CI results
         id: verify
         env:
-          TARGET_SHA: ${{ inputs.sha || github.sha }}
+          TARGET_SHA: ${{ github.sha }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |

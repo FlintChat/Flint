@@ -123,7 +123,7 @@ jobs:
           restore-keys: |
             android-jvm-v1-${{ runner.os }}-
       - name: Build Compose APKs and test debug and release
-        run: ./gradlew --no-daemon --continue :compose:app:assembleDebug :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest
+        run: ./gradlew --no-daemon :compose:app:assembleDebug :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest
       - name: Verify APK versions, package identity and architectures
         run: python3 -B .github/scripts/check_android_apks.py
       - name: Require executed tests in both Compose variants
@@ -141,7 +141,10 @@ jobs:
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                   print(f"- {task} passed {count} JVM tests", file=summary)
       - name: Save downloaded Gradle dependencies on main
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: >-
+          steps.gradle-cache.outputs.cache-hit != 'true' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/integration') ||
+           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |

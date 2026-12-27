@@ -89,7 +89,7 @@ pub fn playback_command(name: &str, path: &std::path::Path) -> std::process::Com
     let mut cmd = command(name);
     cmd.args([
         "-protocol_whitelist",
-        "http,tcp",
+        "file,pipe",
         "-format_whitelist",
         PLAYBACK_DEMUXERS,
         "-rw_timeout",

@@ -32,8 +32,38 @@ permissions:
   packages: read
   security-events: write
 jobs:
+  changes:
+    name: Detect CodeQL language changes
+    runs-on: ubuntu-24.04
+    outputs:
+      jvm: ${{ steps.paths.outputs.jvm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect JVM inputs
+        id: paths
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "jvm=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          if grep -Eq '(^screenshare/android/kotlin/|(^|/)(build.gradle|settings.gradle|gradle.properties)$|^gradle/|^\.github/workflows/codeql\.yml$)' <<<"$files"; then
+            echo "jvm=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "jvm=false" >> "$GITHUB_OUTPUT"
+          fi
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -51,19 +81,37 @@ jobs:
             build-mode: none
           - language: python
             build-mode: none
-          - language: java-kotlin
-            build-mode: manual
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          category: /language:${{ matrix.language }}
+
+  analyze-jvm:
+    name: Analyze (java-kotlin)
+    needs: changes
+    if: needs.changes.outputs.jvm == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: codeql-fast-${{ github.ref }}-java-kotlin
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up JDK 17
-        if: matrix.language == 'java-kotlin'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: '17'
       - name: Install pinned Android SDK platform and build tools
-        if: matrix.language == 'java-kotlin'
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
@@ -71,7 +119,6 @@ jobs:
           yes | "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" >/dev/null
       - name: Restore Gradle wrapper and downloaded modules
         id: gradle-cache
-        if: matrix.language == 'java-kotlin'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
@@ -86,12 +133,9 @@ jobs:
       - name: Initialize CodeQL
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          languages: java-kotlin
+          build-mode: manual
       - name: Build Java and Kotlin
-        if: matrix.language == 'java-kotlin'
-        # Android CI assembles the APKs. Trace all application and test
-        # compilers here without spending scan time on dexing or packaging.
         run: >-
           ./gradlew --no-daemon --no-build-cache
           :compose:app:compileDebugJavaWithJavac :compose:app:compileReleaseJavaWithJavac
@@ -99,10 +143,9 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:java-kotlin
       - name: Save Gradle dependencies on trusted main
         if: >-
-          matrix.language == 'java-kotlin' &&
           github.event_name == 'push' && github.ref == 'refs/heads/main' &&
           steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

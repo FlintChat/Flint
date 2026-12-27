@@ -155,7 +155,15 @@ class ChannelUpdate(BaseModel):
     is_private: bool | None = None
     media_settings: ChannelMediaSettings | None = None
     slowmode_seconds: int | None = Field(default=None, ge=0, le=21600)
+    allow_permissions: int = Field(default=0, ge=0, le=ALL_PERMISSIONS)
+    deny_permissions: int = Field(default=0, ge=0, le=ALL_PERMISSIONS)
     reason: str | None = Field(default=None, max_length=REASON_MAX_LENGTH * 2)
+
+    @model_validator(mode="after")
+    def require_disjoint_permissions(self) -> Self:
+        if self.allow_permissions & self.deny_permissions:
+            raise ValueError("allowed and denied permission bits must be disjoint")
+        return self
 
     @field_validator("reason")
     @classmethod

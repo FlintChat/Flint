@@ -48,6 +48,8 @@ def context() -> AuthContext:
 async def test_presence_heartbeat_recovers_malformed_and_missing_device_state() -> None:
     redis = EphemeralRedis()
     service = PresenceService(cast(Any, None), cast(Any, redis), Settings(environment="test"))
+    replacement = AsyncMock(return_value=PresenceStatus.ONLINE)
+    service._set_session_status = replacement  # type: ignore[method-assign]
     auth = context()
 
     redis.existing = "not-json"

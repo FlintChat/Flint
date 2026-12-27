@@ -55,6 +55,16 @@ def _user_response(user: User, profile: UserProfile) -> UserResponse:
     )
 
 
+def _unavailable_user_response(user: User) -> UserResponse:
+    return UserResponse(
+        id=user.id,
+        username="unavailable",
+        display_name="Unavailable user",
+        avatar_storage_id=None,
+        created_at=user.created_at,
+    )
+
+
 class RelationshipService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -88,7 +98,9 @@ class RelationshipService:
         low, high = canonical_friendship(user_a, user_b)
         return await self.session.get(Friendship, (low, high))
 
-    async def _user_summary(self, user_id: UUID) -> UserResponse:
+    async def _user_summary(
+        self, user_id: UUID, *, requester_id: UUID | None = None
+    ) -> UserResponse:
         row = (
             await self.session.execute(
                 select(User, UserProfile)
@@ -98,9 +110,17 @@ class RelationshipService:
         ).one_or_none()
         if row is None:
             raise ApiError(404, "user_not_found", "User not found")
+        if (
+            requester_id is not None
+            and requester_id != user_id
+            and await self._blocked(requester_id, user_id)
+        ):
+            return _unavailable_user_response(row[0])
         return _user_response(*row)
 
-    async def _user_summaries(self, user_ids: set[UUID]) -> dict[UUID, UserResponse]:
+    async def _user_summaries(
+        self, user_ids: set[UUID], *, requester_id: UUID | None = None
+    ) -> dict[UUID, UserResponse]:
         if not user_ids:
             return {}
         rows = (
@@ -110,7 +130,32 @@ class RelationshipService:
                 .where(User.id.in_(user_ids))
             )
         ).all()
-        summaries = {user.id: _user_response(user, profile) for user, profile in rows}
+        blocked_ids: set[UUID] = set()
+        if requester_id is not None:
+            blocked_rows = await self.session.execute(
+                select(UserBlock.blocker_id, UserBlock.blocked_id).where(
+                    or_(
+                        and_(
+                            UserBlock.blocker_id == requester_id,
+                            UserBlock.blocked_id.in_(user_ids),
+                        ),
+                        and_(
+                            UserBlock.blocker_id.in_(user_ids),
+                            UserBlock.blocked_id == requester_id,
+                        ),
+                    )
+                )
+            )
+            for blocker_id, blocked_id in blocked_rows:
+                blocked_ids.add(blocked_id if blocker_id == requester_id else blocker_id)
+        summaries = {
+            user.id: (
+                _unavailable_user_response(user)
+                if user.id in blocked_ids and user.id != requester_id
+                else _user_response(user, profile)
+            )
+            for user, profile in rows
+        }
         if summaries.keys() != user_ids:
             raise ApiError(404, "user_not_found", "User not found")
         return summaries
@@ -183,12 +228,14 @@ class RelationshipService:
             sender=(
                 summaries[friend_request.sender_id]
                 if summaries is not None
-                else await self._user_summary(friend_request.sender_id)
+                else await self._user_summary(friend_request.sender_id, requester_id=requester_id)
             ),
             recipient=(
                 summaries[friend_request.recipient_id]
                 if summaries is not None
-                else await self._user_summary(friend_request.recipient_id)
+                else await self._user_summary(
+                    friend_request.recipient_id, requester_id=requester_id
+                )
             ),
             direction="incoming" if friend_request.recipient_id == requester_id else "outgoing",
             state=friend_request.state,
@@ -213,7 +260,8 @@ class RelationshipService:
             ).all()
         )
         summaries = await self._user_summaries(
-            {user for item in requests for user in (item.sender_id, item.recipient_id)}
+            {user for item in requests for user in (item.sender_id, item.recipient_id)},
+            requester_id=user_id,
         )
         return [await self._friend_request_response(item, user_id, summaries) for item in requests]
 
@@ -296,7 +344,8 @@ class RelationshipService:
             {
                 item.user_high_id if item.user_low_id == user_id else item.user_low_id
                 for item in friendships
-            }
+            },
+            requester_id=user_id,
         )
         items: list[FriendResponse] = []
         for friendship in friendships:
@@ -347,7 +396,9 @@ class RelationshipService:
                 )
             ).all()
         )
-        summaries = await self._user_summaries({block.blocked_id for block in blocks})
+        summaries = await self._user_summaries(
+            {block.blocked_id for block in blocks}, requester_id=user_id
+        )
         return [
             BlockResponse(user=summaries[block.blocked_id], created_at=block.created_at)
             for block in blocks
@@ -454,7 +505,7 @@ class RelationshipService:
             )
             if conversation is None:  # pragma: no cover - protected by unique key
                 raise RuntimeError("direct conversation upsert failed")
-            return await self._direct_response(conversation)
+            return await self._direct_response(conversation, context.user.id)
         conversation = await self.session.get(DirectConversation, inserted_id)
         if conversation is None:  # pragma: no cover - returned by insert
             raise RuntimeError("direct conversation insert failed")
@@ -484,10 +535,10 @@ class RelationshipService:
             target_id=inserted_id,
         )
         await self.session.commit()
-        return await self._direct_response(conversation)
+        return await self._direct_response(conversation, context.user.id)
 
     async def _direct_response(
-        self, conversation: DirectConversation
+        self, conversation: DirectConversation, requester_id: UUID
     ) -> DirectConversationResponse:
         participant_ids = list(
             (
@@ -500,7 +551,10 @@ class RelationshipService:
         )
         return DirectConversationResponse(
             id=conversation.id,
-            participants=[await self._user_summary(user_id) for user_id in participant_ids],
+            participants=[
+                await self._user_summary(user_id, requester_id=requester_id)
+                for user_id in participant_ids
+            ],
             created_at=conversation.created_at,
             last_activity_at=conversation.last_activity_at,
         )
@@ -535,7 +589,7 @@ class RelationshipService:
             ).all():
                 participants[conversation_id].append(participant)
         summaries = await self._user_summaries(
-            {user for ids in participants.values() for user in ids}
+            {user for ids in participants.values() for user in ids}, requester_id=user_id
         )
         return [
             DirectConversationResponse(
@@ -563,4 +617,4 @@ class RelationshipService:
         )
         if conversation is None:
             raise ApiError(404, "conversation_not_found", "Conversation not found")
-        return await self._direct_response(conversation)
+        return await self._direct_response(conversation, user_id)

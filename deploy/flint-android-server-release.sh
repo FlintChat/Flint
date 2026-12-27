@@ -17,25 +17,39 @@ git -C "$repo_root" worktree add --detach "$worktree" "$sha"
 trap 'git -C "$repo_root" worktree remove --force "$worktree" >/dev/null 2>&1 || true' EXIT
 live_version=$(curl --fail --silent --show-error https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
 live_code=$(curl --fail --silent --show-error https://ghostdrive.zapto.org/native/android/mobile-update-manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version_code"])')
-read -r version code < <(python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$live_version" "$live_code" <<'PY'
+read -r version code < <(python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$worktree/screenshare/android/kotlin/gradle.properties" "$live_version" "$live_code" <<'PY'
 import re, sys
 from pathlib import Path
-path, live, live_code = sys.argv[1:]
-raw = Path(path).read_text()
-source = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"\s*$', raw, re.M).group(1)
-source_code = int(re.search(r'^\s*versionCode\s*=\s*(\d+)\s*$', raw, re.M).group(1))
+gradle_path, properties_path, live, live_code = sys.argv[1:]
+gradle = Path(gradle_path).read_text()
+properties = Path(properties_path).read_text()
+version_match = re.search(r'^flintVersionName=(\d+\.\d+\.\d+)$', properties, re.M)
+code_match = re.search(r'^flintVersionCode=(\d+)$', properties, re.M)
+if version_match and code_match:
+    source, source_code = version_match.group(1), int(code_match.group(1))
+else:
+    source = re.search(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"\s*$', gradle, re.M).group(1)
+    source_code = int(re.search(r'^\s*versionCode\s*=\s*(\d+)\s*$', gradle, re.M).group(1))
 def v(s): return tuple(map(int, s.split('.')))
 base = max(v(source), v(live))
 print(f"{base[0]}.{base[1]}.{base[2] + 1}", max(source_code, int(live_code)) + 1)
 PY
 )
-python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$version" "$code" <<'PY'
+python3 - "$worktree/screenshare/android/kotlin/app/build.gradle.kts" "$worktree/screenshare/android/kotlin/gradle.properties" "$version" "$code" <<'PY'
 import pathlib, re, sys
-path, version, code = sys.argv[1:]
-raw = pathlib.Path(path).read_text()
-raw = re.sub(r'^(\s*versionName\s*=\s*")[^"]+("\s*)$', rf'\g<1>{version}\g<2>', raw, flags=re.M)
-raw = re.sub(r'^(\s*versionCode\s*=\s*)\d+(\s*)$', rf'\g<1>{code}\g<2>', raw, flags=re.M)
-pathlib.Path(path).write_text(raw)
+gradle_path, properties_path, version, code = sys.argv[1:]
+properties = pathlib.Path(properties_path)
+raw = properties.read_text()
+if re.search(r'^flintVersionName=', raw, re.M) and re.search(r'^flintVersionCode=', raw, re.M):
+    raw = re.sub(r'^flintVersionName=.*$', f'flintVersionName={version}', raw, flags=re.M)
+    raw = re.sub(r'^flintVersionCode=.*$', f'flintVersionCode={code}', raw, flags=re.M)
+    properties.write_text(raw)
+else:
+    gradle = pathlib.Path(gradle_path)
+    raw = gradle.read_text()
+    raw = re.sub(r'^(\s*versionName\s*=\s*")[^"]+("\s*)$', rf'\g<1>{version}\g<2>', raw, flags=re.M)
+    raw = re.sub(r'^(\s*versionCode\s*=\s*)\d+(\s*)$', rf'\g<1>{code}\g<2>', raw, flags=re.M)
+    gradle.write_text(raw)
 PY
 mkdir -p "$output"
 docker run --rm --user 0:0 -v "$worktree:/source" -v flint-android-sdk-cache:/opt/android-sdk-linux -v /home/scr/.cache/flint-android-gradle:/root/.gradle -v /home/scr/.config/flint-release/android:/run/secrets:ro ghcr.io/cirruslabs/android-sdk:35 bash -lc '

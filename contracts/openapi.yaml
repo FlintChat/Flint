@@ -776,6 +776,17 @@ paths:
                   code: validation_failed
                   message: Invalid push token
                   request_id: 019f5b20-0000-7000-8000-000000000001
+        '429':
+          description: Push subscription limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              example:
+                error:
+                  code: rate_limited
+                  message: Push subscription limit exceeded
+                  request_id: 019f5b20-0000-7000-8000-000000000001
         '413':
           description: Request body exceeds the configured global limit
           content:

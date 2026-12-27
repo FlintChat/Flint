@@ -151,11 +151,15 @@ class RealtimeConnection:
                     ).model_dump(mode="json"),
                 )
                 return
+            if not await self._ensure_session():
+                return
             # A ready frame is a lifecycle barrier: after clients observe it they
             # may immediately disconnect or reconnect. Finish database-backed
             # initialization first so transport cancellation cannot interrupt a
             # pool checkout that is still establishing the connection.
             await self._set_initial_presence()
+            if not await self._ensure_session():
+                return
             await self._send_json(
                 self._control_event(
                     "connection.ready",
@@ -169,6 +173,8 @@ class RealtimeConnection:
                 ).model_dump(mode="json")
             )
             for event in replay.events:
+                if not await self._ensure_session():
+                    return
                 await self._send_event(event)
                 self.highest_queued_sequence = event.sequence
                 self.last_sent_sequence = event.sequence
@@ -520,6 +526,14 @@ class RealtimeConnection:
     async def _check_session(self) -> None:
         await self.resources.session_checks.check(self.context.claims)
 
+    async def _ensure_session(self) -> bool:
+        try:
+            await self._check_session()
+        except ApiError:
+            await self._close(code=4401, reason="session_revoked")
+            return False
+        return True
+
     async def _send_error(
         self,
         code: str,
@@ -540,7 +554,7 @@ class RealtimeConnection:
         async with self.resources.database.sessions() as session:
             await PresenceService(
                 session, self.resources.redis, self.settings, connection_id=self.connection_id
-            ).set(self.context, PresenceStatus.ONLINE)
+            ).initialize(self.context)
 
     async def _cleanup(self) -> None:
         targets = list(self.typing_targets.values())

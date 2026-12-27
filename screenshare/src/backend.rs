@@ -916,6 +916,7 @@ impl Hub {
                     }
                     hub.files.lock().unwrap().insert(upload, download.file);
                 }
+                let _session = hub.session_apply.lock().unwrap();
                 let mut revisions = hub.revisions.lock().unwrap();
                 if revisions
                     .updates
@@ -931,7 +932,7 @@ impl Hub {
                     .get(&server)
                     .cloned()
                     .ok_or("Attachment is unavailable.")?;
-                let message = hub.message(epoch, latest)?;
+                let message = hub.message_locked(epoch, latest)?;
                 revisions.record(server, Some(message.clone()));
                 hub.emit(epoch, ChatEvent::MessageUpsert(message));
                 Ok::<(), String>(())
@@ -1500,6 +1501,14 @@ impl Hub {
         conversation: Option<Uuid>,
     ) -> Result<(), String> {
         let _session = self.session_apply.lock().unwrap();
+        self.delete_message_locked(epoch, id, conversation)
+    }
+    fn delete_message_locked(
+        &self,
+        epoch: u64,
+        id: Uuid,
+        conversation: Option<Uuid>,
+    ) -> Result<(), String> {
         if self.api.epoch() != epoch || self.current_user().is_none() {
             return Err("Account changed.".into());
         }
@@ -1607,6 +1616,20 @@ impl Hub {
         }
         match envelope.kind.as_str() {
             "message.created" | "message.updated" | "reaction.added" | "reaction.removed" => {
+                if envelope.kind.starts_with("reaction.") && envelope.data.get("message").is_none() {
+                    let id = envelope.data["message_id"]
+                        .as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .ok_or("Invalid realtime reaction identifier.")?;
+                    self.request_reconciliation(
+                        epoch,
+                        ReconcileKey::Message(id),
+                        None,
+                        envelope.sequence,
+                    )?;
+                    self.finish_remote_event(epoch, envelope.sequence);
+                    return Ok(());
+                }
                 let value = envelope.data.get("message").unwrap_or(&envelope.data);
                 let message: models::Message = if envelope.kind == "message.updated"
                     && envelope.data.get("message_id").is_some()
@@ -3310,27 +3333,33 @@ impl ChatBackend for ChatAdapter {
                     return Err("Account changed.".into());
                 }
                 let mut messages = Vec::new();
+                // Keep the global lock order session_apply -> revisions. In particular,
+                // message construction and deletion both require session_apply.
+                let _session = hub.session_apply.lock().unwrap();
                 for remote in page.items.into_iter().rev() {
                     if remote.direct_conversation_id != Some(scope) {
                         return Err("History scope changed.".into());
                     }
                     if remote.is_deleted || remote.deleted_at.is_some() {
-                        hub.delete_message(epoch, remote.id, Some(scope))?;
+                        hub.delete_message_locked(epoch, remote.id, Some(scope))?;
                         continue;
                     }
-                    let mut revisions = hub.revisions.lock().unwrap();
-                    if let Some((_, update)) = revisions.updates.get(&remote.id) {
+                    let existing = {
+                        let revisions = hub.revisions.lock().unwrap();
+                        revisions.updates.get(&remote.id).cloned()
+                    };
+                    if let Some((_, update)) = existing {
                         if let Some(message) = update {
                             messages.push(message.clone());
                         }
                         continue;
                     }
-                    let message = hub.message(epoch, remote.clone())?;
+                    let message = hub.message_locked(epoch, remote.clone())?;
                     hub.remote_messages
                         .lock()
                         .unwrap()
                         .insert(remote.id, remote);
-                    revisions.record(
+                    hub.revisions.lock().unwrap().record(
                         hub.identities.lock().unwrap().server(message.id, scope)?,
                         Some(message.clone()),
                     );
@@ -3820,6 +3849,8 @@ impl ChatBackend for ChatAdapter {
         let (request_cancel, request_id) = rtc.capture_request_for(false);
         #[cfg(not(target_os = "android"))]
         let (request_cancel, request_id) = rtc.capture_request();
+        #[cfg(not(target_os = "android"))]
+        rtc.set_screen_audio_consent(settings.capture_audio);
         let queued = self.hub.queue_at(
             self.epoch,
             self.generation,

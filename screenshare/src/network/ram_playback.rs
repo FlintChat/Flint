@@ -350,17 +350,18 @@ async fn serve(
     source: &Source,
 ) -> Result<(), ApiError> {
     let io_error = || ApiError::local("playback_socket", "Playback reader disconnected");
-    let mut request = Vec::new();
-    while !request.ends_with(b"\r\n\r\n") {
-        if request.len() >= 8192 {
-            return Err(io_error());
+    let request = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            if request.len() >= 8192 {
+                return Err(io_error());
+            }
+            request.push(socket.read_u8().await.map_err(|_| io_error())?);
         }
-        let byte = tokio::time::timeout(Duration::from_secs(5), socket.read_u8())
-            .await
-            .map_err(|_| io_error())?
-            .map_err(|_| io_error())?;
-        request.push(byte);
-    }
+        Ok::<Vec<u8>, ApiError>(request)
+    })
+    .await
+    .map_err(|_| io_error())??;
     let request = std::str::from_utf8(&request).map_err(|_| io_error())?;
     let mut lines = request.split("\r\n");
     let line = lines.next().unwrap_or_default();
@@ -585,6 +586,21 @@ mod tests {
             .collect();
         assert!(args.iter().any(|arg| arg == "pipe:0"));
         assert!(!args.iter().any(|arg| arg.contains(&stream.url)));
+        drop(stream);
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn incomplete_header_is_closed_by_the_whole_header_deadline() {
+        let (stream, _state, server) = fixture().await;
+        let url = url::Url::parse(&stream.url).unwrap();
+        let address = url.socket_addrs(|| None).unwrap()[0];
+        let mut socket = TcpStream::connect(address).await.unwrap();
+        socket.write_all(b"G").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5_500)).await;
+        let mut byte = [0u8; 1];
+        let result = socket.read(&mut byte).await;
+        assert!(result.is_err() || result.unwrap() == 0);
         drop(stream);
         server.abort();
     }

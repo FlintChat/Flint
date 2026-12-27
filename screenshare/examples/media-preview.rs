@@ -252,9 +252,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let folder =
-            std::env::temp_dir().join(format!("flint-download-dialog-{}", std::process::id()));
-        std::fs::create_dir_all(&folder)?;
+        let mut workspace_builder = tempfile::Builder::new();
+        workspace_builder.prefix("flint-download-dialog-");
+        workspace_builder.permissions(std::fs::Permissions::from_mode(0o700));
+        let workspace = workspace_builder.tempdir()?;
+        let folder = workspace.path().to_path_buf();
         let chooser = folder.join("zenity");
         std::fs::write(
             &chooser,
@@ -292,7 +294,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
         std::env::set_var("PATH", old_path);
         std::env::remove_var("FLINT_TEST_DOWNLOAD");
-        std::fs::remove_dir_all(folder)?;
+        drop(workspace);
     }
     for extension in [
         "MP4", "webm", "mkv", "mov", "avi", "m4v", "mpeg", "mpg", "m2ts", "ogv", "wmv", "flv",

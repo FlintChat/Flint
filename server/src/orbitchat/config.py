@@ -138,9 +138,7 @@ class Settings(BaseSettings):
             self.livekit_api_secret.get_secret_value(),
         )
         if any(
-            "development-only" in value
-            or "change-me" in value
-            or "replace_with" in value.lower()
+            "development-only" in value or "change-me" in value or "replace_with" in value.lower()
             for value in secrets
         ):
             raise ValueError("production credentials must be supplied through the environment")

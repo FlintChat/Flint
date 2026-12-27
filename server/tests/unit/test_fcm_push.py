@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -66,3 +67,22 @@ async def test_fcm_push_ignores_sender_and_disabled_configuration() -> None:
     await push.deliver(session, recipient, event)
 
     session.scalars.assert_not_awaited()
+
+
+def test_fcm_push_queue_is_bounded() -> None:
+    push = object.__new__(FirebasePush)
+    push.project_id = "flint-test"
+    push._session = object()
+    push.database = object()
+    push._queue = asyncio.Queue(maxsize=1)
+    push._workers = []
+    event = RealtimeEvent(
+        event_id=uuid4(),
+        type="message.created",
+        sequence=1,
+        occurred_at=datetime.now(UTC),
+        data={"message": {"id": str(uuid4())}},
+    )
+
+    assert push.enqueue(uuid4(), event) is True
+    assert push.enqueue(uuid4(), event) is False

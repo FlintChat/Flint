@@ -23,12 +23,13 @@ WebSocket endpoint is versioned (`/api/v1/realtime`) and authenticated by short-
 ## Message interactions
 
 `reaction.added` and `reaction.removed` keep their version-1 names and stable
-message/user/emoji identifiers. Their payload now also includes the authoritative
-`MessageResponse` in `data.message`. `reactions_revision` increases under the same
-message-row lock used by reaction mutations and deletion. Duplicate adds do not
-advance the revision or enqueue duplicate changes. The client applies sequencing
-before normalization, deduplicates memberships, and preserves newer reaction
-revisions when a late REST snapshot or reconnect refresh arrives.
+message/user/emoji identifiers. Their payload is a bounded delta with
+`data.reactions_revision`. The client re-fetches the affected message to obtain
+the authoritative reaction collection. `reactions_revision` increases under the
+same message-row lock used by reaction mutations and deletion. Duplicate adds do
+not advance the revision or enqueue duplicate changes. The client applies
+sequencing before reconciliation and preserves newer reaction revisions when a
+late REST snapshot or reconnect refresh arrives.
 
 `MessageResponse.reply` contains a current author summary and a plain-text excerpt
 (up to 160 characters), resolved in a batch for history. The database continues

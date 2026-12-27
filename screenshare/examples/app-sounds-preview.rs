@@ -29,7 +29,9 @@ mod capture;
 pub mod chat;
 #[cfg(unix)]
 fn config_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("flint-app-sounds-check-{}", std::process::id()))
+    std::env::var_os("FLINT_PREVIEW_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("flint-app-sounds-check-{}", std::process::id())))
 }
 #[cfg(unix)]
 #[path = "../src/notifications.rs"]
@@ -87,14 +89,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
     let app = AppWindow::new()?;
-    let folder =
-        std::env::temp_dir().join(format!("flint-app-sounds-check-{}", std::process::id()));
-    if folder.exists() {
-        std::fs::remove_dir_all(&folder)?;
-    }
-    std::fs::create_dir_all(&folder)?;
+    let workspace = tempfile::Builder::new()
+        .prefix("flint-app-sounds-check-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()?;
+    let folder = workspace.path().to_path_buf();
+    std::env::set_var("FLINT_PREVIEW_CONFIG_DIR", &folder);
     let bin = folder.join("bin");
-    std::fs::create_dir_all(&bin)?;
+    std::fs::create_dir(&bin)?;
     // Stand-ins for desktop chooser/player record the real integration arguments.
     std::fs::write(
         bin.join("zenity"),
@@ -247,7 +249,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(playback);
     drop(runtime);
     std::env::set_var("PATH", old_path);
-    std::fs::remove_dir_all(folder)?;
+    drop(workspace);
     println!("App volume slider, persistence, all sound playback gains, mute, active ringtone gain changes, sound chooser and reset passed.");
     Ok(())
 }

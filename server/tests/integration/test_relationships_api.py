@@ -173,6 +173,70 @@ def test_rejection_block_cleanup_and_privacy(api_client: TestClient) -> None:
     assert api_client.post(f"/api/v1/blocks/{alice_id}", headers=alice_headers).status_code == 422
 
 
+def test_blocked_profiles_are_sanitized_in_conversations_and_block_list(
+    api_client: TestClient,
+) -> None:
+    alice_token, _, _ = register(api_client, "summary.alice")
+    bob_token, _, _ = register(api_client, "summary.bob")
+    alice_headers = authorization(alice_token)
+    bob_headers = authorization(bob_token)
+    alice_id = api_client.get("/api/v1/users/me", headers=alice_headers).json()["id"]
+    bob_id = api_client.get("/api/v1/users/me", headers=bob_headers).json()["id"]
+
+    request = api_client.post(
+        "/api/v1/friends/requests",
+        headers=alice_headers,
+        json={"recipient_id": bob_id},
+    )
+    assert request.status_code == 201, request.text
+    assert (
+        api_client.post(
+            f"/api/v1/friends/requests/{request.json()['id']}/accept", headers=bob_headers
+        ).status_code
+        == 200
+    )
+    conversation = api_client.post(
+        "/api/v1/direct-conversations",
+        headers=alice_headers,
+        json={"participant_id": bob_id},
+    )
+    assert conversation.status_code == 201, conversation.text
+    conversation_id = conversation.json()["id"]
+
+    assert api_client.post(f"/api/v1/blocks/{alice_id}", headers=bob_headers).status_code == 204
+    renamed = api_client.patch(
+        "/api/v1/users/me",
+        headers=bob_headers,
+        json={"display_name": "Bob after block"},
+    )
+    assert renamed.status_code == 200, renamed.text
+
+    for response in (
+        api_client.get("/api/v1/direct-conversations", headers=alice_headers),
+        api_client.get(f"/api/v1/direct-conversations/{conversation_id}", headers=alice_headers),
+    ):
+        assert response.status_code == 200, response.text
+        participants = (
+            response.json()["items"][0]["participants"]
+            if "items" in response.json()
+            else response.json()["participants"]
+        )
+        bob_summary = next(item for item in participants if item["id"] == bob_id)
+        assert bob_summary["display_name"] == "Unavailable user"
+        assert bob_summary["username"] == "unavailable"
+        assert bob_summary["avatar_storage_id"] is None
+
+    assert api_client.post(f"/api/v1/blocks/{bob_id}", headers=alice_headers).status_code == 204
+    blocks = api_client.get("/api/v1/blocks", headers=alice_headers)
+    assert blocks.status_code == 200, blocks.text
+    bob_summary = next(
+        item["user"] for item in blocks.json()["items"] if item["user"]["id"] == bob_id
+    )
+    assert bob_summary["display_name"] == "Unavailable user"
+    assert bob_summary["username"] == "unavailable"
+    assert bob_summary["avatar_storage_id"] is None
+
+
 def test_opposing_concurrent_friend_requests_have_one_winner(api_client: TestClient) -> None:
     alice_token, _, _ = register(api_client, "alice")
     bob_token, _, _ = register(api_client, "bob")

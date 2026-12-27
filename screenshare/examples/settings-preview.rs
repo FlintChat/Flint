@@ -14,13 +14,17 @@ use std::{
     rc::Rc,
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use screenshare::ui::*;
 #[path = "../src/capture.rs"]
 mod capture;
 #[path = "../src/chat.rs"]
 pub mod chat;
 fn config_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("flint-settings-check-{}", std::process::id()))
+    std::env::var_os("FLINT_PREVIEW_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("flint-settings-check-{}", std::process::id())))
 }
 struct Headless(Rc<MinimalSoftwareWindow>);
 impl Platform for Headless {
@@ -66,8 +70,17 @@ fn render(window: &MinimalSoftwareWindow, path: &str) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
-    let folder = config_dir().join("screenshare");
-    std::fs::create_dir_all(&folder)?;
+    let mut workspace_builder = tempfile::Builder::new();
+    workspace_builder.prefix("flint-settings-check-");
+    #[cfg(unix)]
+    workspace_builder.permissions(std::fs::Permissions::from_mode(0o700));
+    let workspace = workspace_builder.tempdir()?;
+    let root = workspace.path().to_path_buf();
+    std::env::set_var("FLINT_PREVIEW_CONFIG_DIR", &root);
+    let folder = root.join("screenshare");
+    std::fs::create_dir(&folder)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
     std::fs::write(
         folder.join("capture.json"),
         r#"{"resolution":"1920x1080","frame_rate":60,"capture_audio":false,"bitrate_bps":12000000,"codec":"av1"}"#,
@@ -145,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "NOT RUN: physical microphone acceptance; headless checks do not open host devices."
         );
     }
-    std::fs::remove_dir_all(config_dir())?;
+    drop(workspace);
     println!("Verified developer toggle, audio sliders, persisted audio/camera preferences, old settings compatibility, responsive settings.");
     Ok(())
 }

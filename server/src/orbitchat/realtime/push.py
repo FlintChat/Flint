@@ -138,10 +138,6 @@ class FirebasePush:
                 "data": {"conversation_id": conversation, "message_id": message_id},
                 "android": {
                     "priority": "HIGH",
-                    "notification": {
-                        "channel_id": "flint_messages",
-                        "visibility": "PRIVATE",
-                    },
                 },
             }
         }

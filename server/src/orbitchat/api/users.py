@@ -4,7 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from orbitchat.api.dependencies import (
@@ -77,6 +77,10 @@ async def register_push_subscription(
         raise ApiError(
             422, "push_platform_unsupported", "Only Android push subscriptions are supported"
         )
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+        {"key": f"push-subscriptions:{context.user.id}:{context.session.id}"},
+    )
     session_count = await session.scalar(
         select(func.count(PushSubscription.id)).where(
             PushSubscription.user_id == context.user.id,

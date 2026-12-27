@@ -17,6 +17,7 @@ def upgrade() -> None:
                 SELECT device.id
                 FROM device_sessions AS device
                 WHERE device.user_id = push.user_id
+                WHERE device.expires_at > now()
                 ORDER BY (device.revoked_at IS NULL) DESC, device.last_used_at DESC, device.id DESC
                 LIMIT 1
             )

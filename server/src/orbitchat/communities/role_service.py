@@ -270,6 +270,7 @@ class RoleService:
         role: ServerRole,
     ) -> None:
         self._require_below_actor(actor, context.user.id, role.position)
+        self._require_grant_subset(actor, context.user.id, role.permissions)
         if member.user_id == actor.server.owner_id:
             raise ApiError(403, "owner_protected", "The server owner cannot be role-managed")
         if actor.server.owner_id != context.user.id:

@@ -303,3 +303,21 @@ jobs:
             screenshare/target/debug
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
+  workspace-shard-gate:
+    name: Require all workspace shards
+    needs: [windows-tests, linux-tests, windows, linux]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fail closed when any workspace or headless job failed
+        env:
+          WINDOWS_SHARDS: ${{ needs.windows-tests.result }}
+          LINUX_SHARDS: ${{ needs.linux-tests.result }}
+          WINDOWS_HEADLESS: ${{ needs.windows.result }}
+          LINUX_HEADLESS: ${{ needs.linux.result }}
+        run: |
+          test "$WINDOWS_SHARDS" = success
+          test "$LINUX_SHARDS" = success
+          test "$WINDOWS_HEADLESS" = success
+          test "$LINUX_HEADLESS" = success
+

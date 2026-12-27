@@ -1,7 +1,7 @@
 services:
   postgres-test:
     image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
-    environment: {POSTGRES_DB: orbitchat_test, POSTGRES_USER: test, POSTGRES_PASSWORD: "${POSTGRES_TEST_PASSWORD:?set POSTGRES_TEST_PASSWORD}"
+    environment: {POSTGRES_DB: orbitchat_test, POSTGRES_USER: test, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
     }
     healthcheck: {test: ["CMD-SHELL", "pg_isready -U test -d orbitchat_test"], interval: 3s, timeout: 2s, retries: 20}
     volumes: [postgres_test_data:/var/lib/postgresql/data]
@@ -15,7 +15,7 @@ services:
   minio-test:
     build: {context: ./infra/minio, target: storage}
     command: server /data
-    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: "${MINIO_TEST_PASSWORD:?set MINIO_TEST_PASSWORD}"}
+    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD}"}
     healthcheck: {test: ["CMD", "/usr/local/bin/busybox", "wget", "-qO", "/dev/null", "http://localhost:9000/minio/health/live"], interval: 3s, timeout: 2s, retries: 20}
     volumes: [minio_test_data:/data]
     networks:
@@ -25,7 +25,7 @@ services:
   minio-init-test:
     build: {context: ./infra/minio, target: bootstrap}
     depends_on: {minio-test: {condition: service_healthy}}
-    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: "${MINIO_TEST_PASSWORD:?set MINIO_TEST_PASSWORD}"}
+    environment: {MINIO_ROOT_USER: test, MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD}"}
     entrypoint: ["/usr/local/bin/busybox", "sh", "-ec"]
     command:
       - |
@@ -36,14 +36,14 @@ services:
   livekit-test:
     image: livekit/livekit-server@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
     command: ["--dev", "--bind", "0.0.0.0"]
-    environment: {LIVEKIT_KEYS: "devkey: ${LIVEKIT_TEST_SECRET:?set LIVEKIT_TEST_SECRET}"}
+    environment: {LIVEKIT_KEYS: "devkey: ${LIVEKIT_API_SECRET}"}
     healthcheck: {test: ["CMD", "wget", "-qO-", "http://localhost:7880/"], interval: 3s, timeout: 2s, retries: 20}
     networks: [test]
     security_opt: [no-new-privileges:true]
   migrate-test:
     build: {context: ./server, dockerfile: Dockerfile.test}
     command: ["alembic", "upgrade", "head"]
-    environment: {ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://test:${POSTGRES_TEST_PASSWORD:?set POSTGRES_TEST_PASSWORD}@postgres-test:5432/orbitchat_test"}
+    environment: {ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://test:${POSTGRES_PASSWORD}@postgres-test:5432/orbitchat_test"}
     depends_on: {postgres-test: {condition: service_healthy}}
     profiles: [test]
     networks: [test]
@@ -53,16 +53,16 @@ services:
     profiles: [test]
     environment: &backend-test-environment
       ORBITCHAT_ENVIRONMENT: test
-      ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://test:${POSTGRES_TEST_PASSWORD:?set POSTGRES_TEST_PASSWORD}@postgres-test:5432/orbitchat_test"
+      ORBITCHAT_DATABASE_URL: "postgresql+asyncpg://test:${POSTGRES_PASSWORD}@postgres-test:5432/orbitchat_test"
       ORBITCHAT_REDIS_URL: redis://redis-test:6379/0
       ORBITCHAT_MINIO_ENDPOINT: minio-test:9000
       ORBITCHAT_MINIO_PUBLIC_ENDPOINT: minio-test:9000
       ORBITCHAT_MINIO_ACCESS_KEY: test
-      ORBITCHAT_MINIO_SECRET_KEY: "${MINIO_TEST_PASSWORD:?set MINIO_TEST_PASSWORD}"
+      ORBITCHAT_MINIO_SECRET_KEY: "${MINIO_ROOT_PASSWORD}"
       ORBITCHAT_LIVEKIT_URL: http://livekit-test:7880
       ORBITCHAT_LIVEKIT_PUBLIC_URL: ws://livekit-test:7880
       ORBITCHAT_LIVEKIT_API_KEY: devkey
-      ORBITCHAT_LIVEKIT_API_SECRET: "${LIVEKIT_TEST_SECRET:?set LIVEKIT_TEST_SECRET}"
+      ORBITCHAT_LIVEKIT_API_SECRET: "${LIVEKIT_API_SECRET}"
     depends_on: {migrate-test: {condition: service_completed_successfully}, redis-test: {condition: service_healthy}, minio-init-test: {condition: service_completed_successfully}, livekit-test: {condition: service_healthy}}
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=2)"], interval: 3s, timeout: 2s, retries: 30}
     networks: [test]

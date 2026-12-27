@@ -13,14 +13,13 @@ def upgrade() -> None:
         sa.text(
             """
             UPDATE push_subscriptions AS push
-            SET session_id = selected.id
-            FROM LATERAL (
+            SET session_id = (
                 SELECT device.id
                 FROM device_sessions AS device
                 WHERE device.user_id = push.user_id
                 ORDER BY (device.revoked_at IS NULL) DESC, device.last_used_at DESC, device.id DESC
                 LIMIT 1
-            ) AS selected
+            )
             """
         )
     )

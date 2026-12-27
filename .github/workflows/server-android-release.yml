@@ -60,7 +60,8 @@ jobs:
           opts=(-F /dev/null -i "$RUNNER_TEMP/flint-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts")
           sha="$FLINT_TARGET_SHA"; [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           remote="$FLINT_SERVER_USER@$FLINT_SERVER_HOST"
-          ssh "${opts[@]}" "$remote" "install -m 750 /home/scr/flint/deploy/flint-android-server-release.sh /home/scr/flint-android-server-release.sh && /home/scr/flint-android-server-release.sh --sha $sha"
+          scp "${opts[@]}" deploy/flint-android-server-release.sh "$remote:/home/scr/flint-android-server-release.sh"
+          ssh "${opts[@]}" "$remote" "chmod 750 /home/scr/flint-android-server-release.sh && /home/scr/flint-android-server-release.sh --sha $sha"
           mkdir -p "$RUNNER_TEMP/android-bundle"
           scp "${opts[@]}" -r "$remote:/home/scr/flint-android-release-$sha/bundle/." "$RUNNER_TEMP/android-bundle/"
           python screenshare/android/scripts/transfer-update.py send "$RUNNER_TEMP/android-bundle"

@@ -7,18 +7,61 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from starlette.websockets import WebSocketDisconnect
 
 from orbitchat.app import create_app
 from orbitchat.config import Settings
-from orbitchat.db.models import AccountState, EventSequence, OutboxEvent, User
+from orbitchat.db.models import AccountState, EventSequence, OutboxEvent, PushSubscription, User
 from orbitchat.db.session import Database
 from orbitchat.realtime.outbox import enqueue_event, enqueue_events
 from tests.helpers import NEW_PASSWORD, PASSWORD, authorization, register
 from tests.integration.test_realtime import _open_and_replay
 
 pytestmark = pytest.mark.integration
+
+
+async def test_push_registration_is_bound_and_revoked_with_device_session(
+    integration_settings: Settings,
+) -> None:
+    with TestClient(create_app(integration_settings)) as client:
+        access, _, registration = register(client, "push.session.bound")
+        token = "fcm-token-bound-" + "x" * 20
+        response = client.post(
+            "/api/v1/users/me/push-subscriptions",
+            headers=authorization(access),
+            json={"token": token, "platform": "android"},
+        )
+        assert response.status_code == 201, response.text
+        expected_user_id = UUID(
+            client.get("/api/v1/users/me", headers=authorization(access)).json()["id"]
+        )
+        db = Database(integration_settings)
+        try:
+
+            async def read_subscription() -> tuple[UUID, UUID] | None:
+                async with db.sessions() as session:
+                    row = await session.scalar(
+                        select(PushSubscription).where(PushSubscription.token == token)
+                    )
+                    return (row.user_id, row.session_id) if row else None
+
+            stored_user_id, session_id = await read_subscription() or (None, None)
+            assert stored_user_id == expected_user_id
+            assert session_id == UUID(registration["session"]["id"])
+        finally:
+            await db.close()
+        assert client.post("/api/v1/auth/logout", headers=authorization(access)).status_code == 204
+        db = Database(integration_settings)
+        try:
+
+            async def count_subscriptions() -> int:
+                async with db.sessions() as session:
+                    return int(await session.scalar(select(func.count(PushSubscription.id))) or 0)
+
+            assert await count_subscriptions() == 0
+        finally:
+            await db.close()
 
 
 @pytest.mark.parametrize(

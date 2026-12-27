@@ -27,6 +27,7 @@ class ApplicationResources:
     scanner: MalwareScanner
     livekit: LiveKitAdapter
     outbox_publisher: OutboxPublisher
+    push: FirebasePush
     voice_evictions: VoiceEvictionWorker
     multipart_worker: MultipartWorker
     spool_budget: SharedSpoolBudget
@@ -40,7 +41,7 @@ class ApplicationResources:
         redis = RedisAdapter(settings.redis_url)
         livekit = LiveKitAdapter(settings)
         storage = StorageAdapter(settings, metrics)
-        push = FirebasePush(settings)
+        push = FirebasePush(settings, database)
         return cls(
             database=database,
             redis=redis,
@@ -53,6 +54,7 @@ class ApplicationResources:
                 poll_seconds=settings.realtime_outbox_poll_seconds,
                 push=push,
             ),
+            push=push,
             voice_evictions=VoiceEvictionWorker(
                 database,
                 livekit,
@@ -70,6 +72,9 @@ class ApplicationResources:
         await self.multipart_worker.start()
         # Voice eviction is a security control and must not depend on realtime publishing.
         if realtime:
+            push = getattr(self, "push", None)
+            if push is not None:
+                await push.start()
             await self.outbox_publisher.start()
         if voice_evictions:
             await self.voice_evictions.start()
@@ -79,5 +84,8 @@ class ApplicationResources:
         await self.multipart_worker.close()
         await self.voice_evictions.close()
         await self.outbox_publisher.close()
+        push = getattr(self, "push", None)
+        if push is not None:
+            await push.close()
         await self.redis.close()
         await self.database.close()

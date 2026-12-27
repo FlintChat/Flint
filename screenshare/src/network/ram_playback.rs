@@ -575,6 +575,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn incomplete_header_is_closed_by_the_whole_header_deadline() {
+        let (stream, _state, server) = fixture().await;
+        let url = url::Url::parse(&stream.url).unwrap();
+        let address = url.socket_addrs(|| None).unwrap()[0];
+        let mut socket = TcpStream::connect(address).await.unwrap();
+        socket.write_all(b"G").await.unwrap();
+        tokio::time::sleep(Duration::from_millis(5_500)).await;
+        let mut byte = [0u8; 1];
+        let result = socket.read(&mut byte).await;
+        assert!(result.is_err() || result.unwrap() == 0);
+        drop(stream);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn ram_playback_starts_with_one_block_and_enforces_memory_pause_auth_and_cleanup() {
         let (stream, state, server) = fixture().await;
         let client = Client::builder().no_proxy().build().unwrap();

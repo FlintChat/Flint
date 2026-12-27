@@ -72,6 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
     let workspace = tempfile::Builder::new()
         .prefix("flint-settings-check-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()?;
     let root = workspace.path().to_path_buf();
     std::env::set_var("FLINT_PREVIEW_CONFIG_DIR", &root);

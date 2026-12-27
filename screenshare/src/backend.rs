@@ -1616,6 +1616,20 @@ impl Hub {
         }
         match envelope.kind.as_str() {
             "message.created" | "message.updated" | "reaction.added" | "reaction.removed" => {
+                if envelope.kind.starts_with("reaction.") && envelope.data.get("message").is_none() {
+                    let id = envelope.data["message_id"]
+                        .as_str()
+                        .and_then(|id| Uuid::parse_str(id).ok())
+                        .ok_or("Invalid realtime reaction identifier.")?;
+                    self.request_reconciliation(
+                        epoch,
+                        ReconcileKey::Message(id),
+                        None,
+                        envelope.sequence,
+                    )?;
+                    self.finish_remote_event(epoch, envelope.sequence);
+                    return Ok(());
+                }
                 let value = envelope.data.get("message").unwrap_or(&envelope.data);
                 let message: models::Message = if envelope.kind == "message.updated"
                     && envelope.data.get("message_id").is_some()

@@ -958,7 +958,6 @@ class MessageService:
             observation = await self._account_budget(context.user.id)
             message.reactions_revision += 1
             await self.session.flush()
-            snapshot = await self._response(message)
             await enqueue_events(
                 self.session,
                 recipient_user_ids=set(scope.recipients),
@@ -968,7 +967,7 @@ class MessageService:
                     "message_id": str(message.id),
                     "user_id": str(context.user.id),
                     "emoji": emoji,
-                    "message": snapshot.model_dump(mode="json"),
+                    "reactions_revision": message.reactions_revision,
                 },
             )
             add_audit_event(
@@ -1022,7 +1021,6 @@ class MessageService:
         await self.session.delete(reaction)
         message.reactions_revision += 1
         await self.session.flush()
-        snapshot = await self._response(message)
         now = datetime.now(UTC)
         await enqueue_events(
             self.session,
@@ -1033,7 +1031,7 @@ class MessageService:
                 "message_id": str(message.id),
                 "user_id": str(context.user.id),
                 "emoji": emoji,
-                "message": snapshot.model_dump(mode="json"),
+                "reactions_revision": message.reactions_revision,
             },
         )
         add_audit_event(

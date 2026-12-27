@@ -22,12 +22,25 @@ MIME_EXTENSIONS: dict[str, frozenset[str]] = {
     "audio/ogg": frozenset({".ogg", ".opus"}),
     "audio/wav": frozenset({".wav", ".wave"}),
     "audio/webm": frozenset({".webm"}),
+    "image/avif": frozenset({".avif"}),
+    "image/bmp": frozenset({".bmp"}),
     "image/gif": frozenset({".gif"}),
     "image/jpeg": frozenset({".jpg", ".jpeg", ".jpe"}),
     "image/png": frozenset({".png"}),
+    "image/tiff": frozenset({".tif", ".tiff"}),
+    "image/webp": frozenset({".webp"}),
     "text/plain": frozenset({".txt", ".log", ".md"}),
-    "video/mp4": frozenset({".mp4", ".m4v"}),
+    "video/mp4": frozenset({".mp4", ".m4v", ".3gp", ".3g2"}),
+    "video/3gpp": frozenset({".3gp"}),
+    "video/3gpp2": frozenset({".3g2"}),
+    "video/mpeg": frozenset({".mpeg", ".mpg", ".mpe", ".m2v"}),
+    "video/ogg": frozenset({".ogv"}),
+    "video/quicktime": frozenset({".mov"}),
     "video/webm": frozenset({".webm"}),
+    "video/x-flv": frozenset({".flv"}),
+    "video/x-matroska": frozenset({".mkv"}),
+    "video/x-msvideo": frozenset({".avi"}),
+    "video/x-ms-wmv": frozenset({".wmv"}),
 }
 VOICE_MIME_TYPES = frozenset({"audio/ogg", "audio/wav", "audio/webm"})
 WINDOWS_RESERVED_NAMES = frozenset(
@@ -123,7 +136,9 @@ class AvatarDecodeReader(io.BufferedIOBase):
         self.remaining = width * height * 8 + 2 * 1024 * 1024
 
     def read(self, size: int | None = -1) -> bytes:
-        if size is None or size < 0 or size > min(self.remaining, 1024 * 1024):
+        if size is None or size < 0:
+            size = self.remaining
+        if size > min(self.remaining, 1024 * 1024) and size != self.remaining:
             raise ValueError("avatar decoder read budget exceeded")
         data = self.source.read(size)
         self.remaining -= len(data)
@@ -206,8 +221,12 @@ def validate_claim(
         raise UploadValidationError(
             "voice_mime_not_allowed", "Voice messages must use WAV, Ogg Opus, or WebM Opus"
         )
-    if purpose is UploadPurpose.AVATAR and normalized_type not in {"image/png", "image/jpeg"}:
-        raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG or JPEG")
+    if purpose is UploadPurpose.AVATAR and normalized_type not in {
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+    }:
+        raise UploadValidationError("avatar_mime_not_allowed", "Avatars must be PNG, JPEG, or WebP")
     if suffix and suffix not in MIME_EXTENSIONS[normalized_type]:
         raise UploadValidationError(
             "extension_mismatch", "Filename extension does not match the claimed file type"
@@ -244,8 +263,8 @@ def inspect_upload(
         ):
             raise UploadValidationError("image_dimensions_invalid", "Image dimensions are invalid")
     if purpose is UploadPurpose.AVATAR:
-        if detected not in {"image/png", "image/jpeg"}:
-            raise UploadValidationError("avatar_invalid", "Avatars must be PNG or JPEG")
+        if detected not in {"image/png", "image/jpeg", "image/webp"}:
+            raise UploadValidationError("avatar_invalid", "Avatars must be PNG, JPEG, or WebP")
         if width is None or height is None or max(width, height) > 4096:
             raise UploadValidationError(
                 "avatar_dimensions_invalid", "Avatars must be at most 4096 by 4096 pixels"
@@ -256,7 +275,9 @@ def inspect_upload(
                 for verify in (True, False):
                     with (
                         AvatarDecodeReader(_source(data), width, height) as source,
-                        Image.open(cast(BinaryIO, source), formats=("PNG", "JPEG")) as image,
+                        Image.open(
+                            cast(BinaryIO, source), formats=("PNG", "JPEG", "WEBP")
+                        ) as image,
                     ):
                         if image.size != (width, height):
                             raise ValueError("avatar dimensions changed during decoding")
@@ -309,6 +330,14 @@ def _detect_content_type(data: UploadBytes, claimed_content_type: str) -> str:
         "image/jpg": "image/jpeg",
     }
     detected = aliases.get(detected, detected)
+    if claimed_content_type in {"video/3gpp", "video/3gpp2"} and detected == "video/mp4":
+        detected = claimed_content_type
+    if (
+        claimed_content_type == "video/ogg"
+        and detected == "audio/ogg"
+        and data.find(b"theora") >= 0
+    ):
+        detected = "video/ogg"
     if (
         claimed_content_type == "audio/webm"
         and detected == "video/webm"
@@ -326,7 +355,17 @@ def _image_dimensions(data: UploadBytes, content_type: str) -> tuple[int, int]:
             return struct.unpack("<HH", data[6:10])
         if content_type == "image/jpeg":
             return _jpeg_dimensions(data)
-    except (IndexError, struct.error):
+        if content_type in {"image/webp", "image/avif", "image/bmp", "image/tiff"}:
+            with Image.open(_source(data)) as image:
+                return image.size
+    except (
+        IndexError,
+        struct.error,
+        OSError,
+        ValueError,
+        UnidentifiedImageError,
+        Image.DecompressionBombError,
+    ):
         pass
     raise UploadValidationError("image_metadata_invalid", "Image dimensions could not be read")
 

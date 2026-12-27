@@ -538,7 +538,7 @@ Milestone implementation commit: `2a54217c5f4079d55cbb352934565018397bef2d`.
   inspected bytes, filename/extension safety, bounded image dimensions, server-derived audio
   duration/codec, and the configured malware verdict before transitioning quarantine to ready.
   Rejected, expired, infected, and deleted objects fail closed and are cleanup candidates.
-- Allowed formats are PDF, UTF-8 plain text, PNG/JPEG/GIF, MP4/WebM video, MP3, WAV, Ogg, and
+- Allowed formats are PDF, UTF-8 plain text, PNG/JPEG/WebP/GIF, MP4/WebM video, MP3, WAV, Ogg, and
   WebM audio. Voice messages are restricted to verified WAV PCM, Ogg Opus, or WebM Opus and the
   configured duration/size limits; client waveform samples are bounded visualization metadata and
   are explicitly not trusted for duration.

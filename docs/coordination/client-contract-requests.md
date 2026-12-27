@@ -79,7 +79,7 @@ User requested other users' customized profile pills and background images on al
 platforms. Implemented backend work is isolated on `agent/backend-public-profiles`.
 Request: authenticated `GET /users/{id}/profile` (public appearance only, normal
 block checks), optional `pill_style` (0–2), `pill_secondary_color` (#RRGGBB), and
-`banner_upload_id` in PATCH /users/me. Banner uploads reuse the validated PNG/JPEG
+`banner_upload_id` in PATCH /users/me. Banner uploads reuse the validated PNG/JPEG/WebP
 profile-image upload policy; foreign/unready uploads must be rejected. Referenced
 banner files must use the same authorization and delete-in-use protection as avatars.
 

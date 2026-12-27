@@ -1,0 +1,66 @@
+name: Server Android signed release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "screenshare/android/kotlin/**"
+      - "deploy/flint-android-server-release.sh"
+      - "screenshare/android/scripts/publish-android.py"
+      - "screenshare/android/scripts/transfer-update.py"
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full main commit SHA to release
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flint-android-signed-release
+  cancel-in-progress: false
+
+env:
+  FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
+  FLINT_SERVER_REF: main
+
+jobs:
+  release:
+    name: Build, sign, and publish Android on technolutions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Build and sign on technolutions
+        env:
+          FLINT_SERVER_HOST: ${{ vars.FLINT_SERVER_HOST }}
+          FLINT_SERVER_USER: ${{ vars.FLINT_SERVER_USER }}
+          FLINT_SERVER_SSH_KEY: ${{ secrets.FLINT_SERVER_SSH_KEY }}
+          FLINT_SERVER_KNOWN_HOSTS: ${{ secrets.FLINT_SERVER_KNOWN_HOSTS }}
+          FLINT_TARGET_SHA: ${{ inputs.sha || github.sha }}
+          FLINT_PUBLISH_HOST: ghostdrive.zapto.org
+          FLINT_RELEASE_SHA: ${{ inputs.sha || github.sha }}
+          FLINT_ANDROID_SSH_KEY: ${{ secrets.FLINT_ANDROID_PUBLISH_SSH_KEY }}
+          FLINT_PUBLISH_KNOWN_HOSTS: ${{ secrets.FLINT_PUBLISH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in FLINT_SERVER_HOST FLINT_SERVER_USER FLINT_SERVER_SSH_KEY FLINT_SERVER_KNOWN_HOSTS FLINT_ANDROID_SSH_KEY FLINT_PUBLISH_KNOWN_HOSTS; do
+            test -n "${!name:-}" || { echo "Missing $name" >&2; exit 1; }
+          done
+          install -d -m 700 "$RUNNER_TEMP/flint-ssh"
+          install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/key" <<< "$FLINT_SERVER_SSH_KEY"
+          install -m 600 /dev/stdin "$RUNNER_TEMP/flint-ssh/known_hosts" <<< "$FLINT_SERVER_KNOWN_HOSTS"
+          opts=(-F /dev/null -i "$RUNNER_TEMP/flint-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/flint-ssh/known_hosts")
+          sha="$FLINT_TARGET_SHA"; [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          remote="$FLINT_SERVER_USER@$FLINT_SERVER_HOST"
+          ssh "${opts[@]}" "$remote" "install -m 750 /home/scr/flint/deploy/flint-android-server-release.sh /home/scr/flint-android-server-release.sh && /home/scr/flint-android-server-release.sh --sha $sha"
+          mkdir -p "$RUNNER_TEMP/android-bundle"
+          scp "${opts[@]}" -r "$remote:/home/scr/flint-android-release-$sha/bundle/." "$RUNNER_TEMP/android-bundle/"
+          python screenshare/android/scripts/transfer-update.py send "$RUNNER_TEMP/android-bundle"

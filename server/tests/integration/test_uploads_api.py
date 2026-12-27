@@ -1277,15 +1277,38 @@ async def test_avatar_assignment_access_replacement_and_profile_events(
 
 def test_avatar_upload_policy(api_client: TestClient) -> None:
     token, _ = _account(api_client, "avatar.policy")
-    for mime, name in [
-        ("text/plain", "file.txt"),
-        ("image/gif", "file.gif"),
-        ("image/webp", "file.webp"),
-    ]:
+    response = _prepare(
+        api_client,
+        token,
+        None,
+        b"invalid",
+        filename="file.txt",
+        content_type="text/plain",
+        purpose="avatar",
+    )
+    assert response.status_code == 422
+    gif = _prepare(
+        api_client,
+        token,
+        None,
+        b"invalid",
+        filename="file.gif",
+        content_type="image/gif",
+        purpose="avatar",
+    )
+    assert gif.status_code == 422
+    for mime, name in [("image/webp", "file.webp")]:
         response = _prepare(
             api_client, token, None, b"invalid", filename=name, content_type=mime, purpose="avatar"
         )
-        assert response.status_code == 422
+        assert response.status_code == 201
+        _upload(response.json(), b"invalid", name, mime)
+        completed = api_client.post(
+            f"/api/v1/uploads/{response.json()['id']}/complete",
+            headers=authorization(token),
+            json={},
+        )
+        assert completed.status_code == 422
     oversized = _prepare(
         api_client,
         token,

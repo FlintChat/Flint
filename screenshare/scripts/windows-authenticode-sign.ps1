@@ -39,7 +39,10 @@ function Assert-SigningCertificate($Certificate){
         $privateRsa=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Certificate)
         try{if($privateRsa -isnot [Security.Cryptography.RSACng] -or $privateRsa.Key.ExportPolicy -ne [Security.Cryptography.CngExportPolicies]::None -or $privateRsa.Key.IsMachineKey -or $privateRsa.Key.IsEphemeral -or $privateRsa.Key.Provider.Provider -cne 'Microsoft Software Key Storage Provider'){throw 'Private signing requires a persisted non-exportable CurrentUser software CNG key'}}finally{if($privateRsa){$privateRsa.Dispose()}}
         foreach($trustStore in @('Root','TrustedPublisher')){
-            $trusted=Get-Item -LiteralPath ('Cert:/CurrentUser/'+$trustStore+'/'+$Certificate.Thumbprint)
+            $trusted=Get-Item -LiteralPath ('Cert:/CurrentUser/'+$trustStore+'/'+$Certificate.Thumbprint) -ErrorAction SilentlyContinue
+            if(-not $trusted){$trusted=Get-Item -LiteralPath ('Cert:/LocalMachine/'+$trustStore+'/'+$Certificate.Thumbprint) -ErrorAction SilentlyContinue}
+            if(-not $trusted -and $trustStore -ceq 'TrustedPublisher'){throw 'Private signing certificate public trust is missing'}
+            if(-not $trusted){continue}
             if($trusted.HasPrivateKey -or [Convert]::ToBase64String($trusted.RawData) -cne [Convert]::ToBase64String($Certificate.RawData)){throw 'Private signing certificate needs exact public-only CurrentUser trust'}
         }
     }

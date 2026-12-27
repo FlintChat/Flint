@@ -50,3 +50,36 @@ metadata is retained by digest outside the web root and earlier releases stay
 immutable. Restoring a pointer does not remove a receipt or allow version reuse.
 
 See [runner setup](../.github/RELEASE-RUNNERS.md).
+
+## Server-side source and backend build
+
+`.github/workflows/server-auto-update.yml` sends the checked-in remote updater
+to the pinned `technolutions` SSH destination. The server fetches the exact
+commit into `/home/scr/flint`, refuses to overwrite a dirty checkout, and builds an
+immutable `orbitchat-api:<sha>` image from the server's Docker cache, then
+activates the API through the running Compose project. Activation keeps the
+previous Compose file and rolls back automatically when the container does not
+become healthy. The workflow never stores or transmits a password and never runs as root. Configure
+`FLINT_SERVER_HOST`, `FLINT_SERVER_USER`, `FLINT_SERVER_SSH_KEY`, and
+`FLINT_SERVER_KNOWN_HOSTS` as repository variables and secrets. This workflow
+updates the backend API. Signed desktop and Android feed publication remains a
+separate release process.
+
+## Server Android signed release
+
+`server-android-release.yml` builds the Kotlin ARM64 release inside the pinned
+`ghcr.io/cirruslabs/android-sdk:35` image on technolutions, selects a version
+above the live Android feed, signs with the server-only keystore, verifies the
+certificate digest, and sends the exact bundle through the forced
+`flint-android` receiver. The receiver keeps immutable release directories and
+rollback metadata. It requires `FLINT_ANDROID_PUBLISH_SSH_KEY` and
+`FLINT_PUBLISH_KNOWN_HOSTS` in GitHub Actions.
+
+## Desktop signing gate
+
+Linux package compilation is available on technolutions through the pinned Arch
+builder. Windows desktop publication still requires a Windows Authenticode
+verification environment or an approved Windows signing runner. The Linux host
+has no Windows OS verification API, so the release authority intentionally stops
+before creating a desktop manifest when that gate is absent. No desktop package
+is reported as signed until this gate passes.

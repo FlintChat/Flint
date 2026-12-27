@@ -143,9 +143,28 @@ def test_filename_claim_and_content_validation() -> None:
     assert (gif.image_width, gif.image_height) == (2, 3)
     jpeg = inspect_upload(_jpeg(), "image/jpeg", UploadPurpose.ATTACHMENT)
     assert (jpeg.image_width, jpeg.image_height) == (2, 1)
+    with Image.new("RGB", (7, 5), (21, 67, 93)) as image, io.BytesIO() as output:
+        image.save(output, format="WEBP")
+        webp_payload = output.getvalue()
+    webp = inspect_upload(webp_payload, "image/webp", UploadPurpose.ATTACHMENT)
+    assert (webp.image_width, webp.image_height) == (7, 5)
+
+    for filename, mime in (
+        ("scan.bmp", "image/bmp"),
+        ("scan.tiff", "image/tiff"),
+        ("scan.avif", "image/avif"),
+        ("clip.mov", "video/quicktime"),
+        ("clip.mkv", "video/x-matroska"),
+        ("clip.avi", "video/x-msvideo"),
+        ("clip.mpg", "video/mpeg"),
+    ):
+        assert validate_claim(filename, mime, UploadPurpose.ATTACHMENT) == (filename, mime)
 
 
-@pytest.mark.parametrize(("image_format", "mime"), [("PNG", "image/png"), ("JPEG", "image/jpeg")])
+@pytest.mark.parametrize(
+    ("image_format", "mime"),
+    [("PNG", "image/png"), ("JPEG", "image/jpeg"), ("WEBP", "image/webp")],
+)
 def test_avatar_decoder_accepts_regular_images_and_rejects_truncation(
     image_format: str, mime: str
 ) -> None:
@@ -162,6 +181,17 @@ def test_avatar_decoder_accepts_regular_images_and_rejects_truncation(
     assert (avatar.image_width, avatar.image_height) == (8, 5)
     with pytest.raises(UploadValidationError):
         inspect_upload(payload[: len(payload) // 2], mime, UploadPurpose.AVATAR)
+
+
+@pytest.mark.parametrize(
+    ("image_format", "mime"),
+    [("BMP", "image/bmp"), ("TIFF", "image/tiff"), ("AVIF", "image/avif")],
+)
+def test_extended_image_formats_are_inspected(image_format: str, mime: str) -> None:
+    with Image.new("RGB", (7, 5), (21, 67, 93)) as image, io.BytesIO() as output:
+        image.save(output, format=image_format)
+        inspected = inspect_upload(output.getvalue(), mime, UploadPurpose.ATTACHMENT)
+    assert (inspected.image_width, inspected.image_height) == (7, 5)
 
 
 def test_avatar_decoder_enforces_dimension_limit() -> None:

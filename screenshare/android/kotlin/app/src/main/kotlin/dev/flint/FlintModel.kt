@@ -1405,11 +1405,16 @@ internal class FlintModel private constructor(
     }
 
     fun updatePhoto(uri: Uri, banner: Boolean) = action {
+        val started = epoch
+        val startedAuthGeneration = api.authenticationGeneration()
         val staged = stageOne(uri)
         try {
-            val id = api.upload("", staged, "avatar")
+            if (started != epoch || startedAuthGeneration != api.authenticationGeneration()) return@action
+            val id = api.upload("", staged, "avatar", expectedGeneration = startedAuthGeneration)
+            if (started != epoch || startedAuthGeneration != api.authenticationGeneration()) return@action
             val field = if (banner) "banner_upload_id" else "avatar_upload_id"
             val person = Person.from(api.call("PATCH", "users/me", JSONObject().put(field, id)))
+            if (started != epoch || startedAuthGeneration != api.authenticationGeneration()) return@action
             current = current.copy(user = person, notice = "Profile photo saved.")
         } finally { staged.file.delete() }
     }

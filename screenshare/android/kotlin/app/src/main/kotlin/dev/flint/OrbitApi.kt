@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -130,6 +131,9 @@ internal class OrbitApi(
 ) {
     private data class Access(val token: String, val expires: Long)
     private val auth = Mutex()
+    private val authGeneration = AtomicLong()
+
+    internal fun authenticationGeneration(): Long = authGeneration.get()
     private val lastEvent = AtomicLong()
     private val socketEpoch = AtomicLong()
     private val typingSocket = AtomicReference<Pair<Long, WebSocket>?>()
@@ -201,8 +205,11 @@ internal class OrbitApi(
         return http.newCall(req).execute().use(::newAccess)
     }
 
-    private suspend fun token(rejected: String? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun token(rejected: String? = null, expectedGeneration: Long? = null): String = withContext(Dispatchers.IO) {
         auth.withLock {
+            if (expectedGeneration != null && authGeneration.get() != expectedGeneration) {
+                throw CancellationException("Authentication changed during request")
+            }
             access?.takeIf { it.token != rejected && it.expires > Instant.now().epochSecond + 20 }
                 ?.token ?: renew().token
         }
@@ -216,6 +223,7 @@ internal class OrbitApi(
                     .put("device_name", "Flint Android")
                 if (register) payload.put("display_name", username.trim())
                 access = null
+                authGeneration.incrementAndGet()
                 lastEvent.set(0)
                 socketEpoch.incrementAndGet()
                 refresh = null
@@ -253,6 +261,7 @@ internal class OrbitApi(
                 val refreshUrl = endpoint("auth/refresh")
                 refresh = Cookie.parse(refreshUrl, header)?.takeIf { acceptsRefresh(it) && it.matches(refreshUrl) }
                 remember = refresh != null
+                authGeneration.incrementAndGet()
                 remember
             }
         }
@@ -269,6 +278,7 @@ internal class OrbitApi(
             val old = access
             val cookie = refresh
             access = null
+            authGeneration.incrementAndGet()
             lastEvent.set(0)
             socketEpoch.incrementAndGet()
             refresh = null
@@ -285,9 +295,10 @@ internal class OrbitApi(
     }
 
     suspend fun call(method: String, path: String, body: JSONObject? = null,
-                     query: Map<String, String> = emptyMap(), idempotencyKey: String? = null): JSONObject {
+                     query: Map<String, String> = emptyMap(), idempotencyKey: String? = null,
+                     expectedGeneration: Long? = null): JSONObject {
         val url = endpoint(path, query)
-        return authenticated { credential ->
+        return authenticated(expectedGeneration) { credential ->
             val requestBody = body?.toString()?.toRequestBody(json)
             val builder = request(url, credential)
             idempotencyKey?.let { builder.header("Idempotency-Key", it) }
@@ -312,13 +323,32 @@ internal class OrbitApi(
             .put("token", token).put("platform", "android"))
     }
 
-    private suspend fun <T> authenticated(action: (String) -> T): T {
-        val current = token()
-        return try { withContext(Dispatchers.IO) { action(current) } }
+    private suspend fun <T> authenticated(action: (String) -> T): T = authenticated(null, action)
+
+    private suspend fun <T> authenticated(expectedGeneration: Long?, action: (String) -> T): T {
+        val generation = expectedGeneration ?: authGeneration.get()
+        val current = token(expectedGeneration = generation)
+        return try {
+            withContext(Dispatchers.IO) {
+                if (authGeneration.get() != generation) throw CancellationException("Authentication changed during request")
+                action(current).also {
+                    if (authGeneration.get() != generation) {
+                        throw CancellationException("Authentication changed after request")
+                    }
+                }
+            }
+        }
         catch (failure: HttpFailure) {
             if (failure.status != 401) throw failure
-            val renewed = token(current)
-            withContext(Dispatchers.IO) { action(renewed) }
+            val renewed = token(current, generation)
+            withContext(Dispatchers.IO) {
+                if (authGeneration.get() != generation) throw CancellationException("Authentication changed during retry")
+                action(renewed).also {
+                    if (authGeneration.get() != generation) {
+                        throw CancellationException("Authentication changed after retry")
+                    }
+                }
+            }
         }
     }
 
@@ -340,12 +370,13 @@ internal class OrbitApi(
         return ChatMessage.from(call("POST", "direct-conversations/$id/messages", payload, idempotencyKey = nonce))
     }
 
-    suspend fun upload(conversation: String, staged: StagedFile, purpose: String = if (staged.recordedVoice) "voice_message" else "attachment"): String {
+    suspend fun upload(conversation: String, staged: StagedFile, purpose: String = if (staged.recordedVoice) "voice_message" else "attachment", expectedGeneration: Long? = null): String {
+        expectedGeneration?.let { if (authGeneration.get() != it) throw CancellationException("Authentication changed before upload") }
         val payload = JSONObject().put("purpose", purpose)
             .put("filename", staged.name).put("content_type", staged.type)
             .put("size", staged.file.length()).put("checksum_sha256", staged.sha)
         if (purpose != "avatar") payload.put("conversation_id", conversation)
-        val prepared = call("POST", "uploads/prepare", payload)
+        val prepared = call("POST", "uploads/prepare", payload, expectedGeneration = expectedGeneration)
         val id = prepared.getString("id")
         try {
             withContext(Dispatchers.IO) {
@@ -360,9 +391,9 @@ internal class OrbitApi(
                     if (!it.isSuccessful) throw IOException("Storage upload failed (${it.code})")
                 }
             }
-            call("POST", "uploads/$id/complete", JSONObject())
+            call("POST", "uploads/$id/complete", JSONObject(), expectedGeneration = expectedGeneration)
             repeat(30) {
-                when (call("GET", "uploads/$id").string("state")) {
+                when (call("GET", "uploads/$id", expectedGeneration = expectedGeneration).string("state")) {
                     "ready" -> return id
                     "rejected", "expired", "deleted" -> throw IOException("The attachment could not be verified")
                 }
@@ -371,7 +402,7 @@ internal class OrbitApi(
             throw IOException("Attachment verification is still pending")
         } catch (failure: Exception) {
             if (failure !is kotlinx.coroutines.CancellationException)
-                runCatching { call("DELETE", "uploads/$id") }
+                runCatching { call("DELETE", "uploads/$id", expectedGeneration = expectedGeneration) }
             throw failure
         }
     }

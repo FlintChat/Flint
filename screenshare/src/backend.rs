@@ -3820,6 +3820,8 @@ impl ChatBackend for ChatAdapter {
         let (request_cancel, request_id) = rtc.capture_request_for(false);
         #[cfg(not(target_os = "android"))]
         let (request_cancel, request_id) = rtc.capture_request();
+        #[cfg(not(target_os = "android"))]
+        rtc.set_screen_audio_consent(settings.capture_audio);
         let queued = self.hub.queue_at(
             self.epoch,
             self.generation,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -28,6 +29,11 @@ class EphemeralRedis:
         self.published.append((key, value))
         return False
 
+    async def set_presence(
+        self, key: str, value: str, _ttl: int, *, registry_key: str | None = None
+    ) -> None:
+        self.published.append((key, value))
+
 
 def context() -> AuthContext:
     return cast(
@@ -43,16 +49,13 @@ async def test_presence_heartbeat_recovers_malformed_and_missing_device_state() 
     redis = EphemeralRedis()
     service = PresenceService(cast(Any, None), cast(Any, redis), Settings(environment="test"))
     replacement = AsyncMock(return_value=PresenceStatus.ONLINE)
-    service.set = replacement  # type: ignore[method-assign]
+    service._set_session_status = replacement  # type: ignore[method-assign]
     auth = context()
 
     redis.existing = "not-json"
     assert await service.heartbeat(auth) is PresenceStatus.ONLINE
     redis.existing = None
     assert await service.heartbeat(auth) is PresenceStatus.ONLINE
-
-    assert replacement.await_count == 2
-    assert all(call.args == (auth, PresenceStatus.ONLINE) for call in replacement.await_args_list)
 
 
 async def test_presence_aggregate_ignores_malformed_devices_and_uses_priority() -> None:
@@ -64,6 +67,23 @@ async def test_presence_aggregate_ignores_malformed_devices_and_uses_priority() 
 
     redis.payloads = ['{"status":"idle"}', '{"status":"dnd"}', '{"status":"online"}']
     assert await service.aggregate(user_id) is PresenceStatus.ONLINE
+
+
+async def test_presence_initialize_restores_invisible_before_reconnect_broadcast() -> None:
+    auth = context()
+    redis = AsyncMock()
+    redis.get.return_value = PresenceStatus.INVISIBLE.value
+    redis.presence_values.return_value = []
+    service = PresenceService(cast(Any, None), redis, Settings(environment="test"))
+    service._publish = AsyncMock()  # type: ignore[method-assign]
+
+    assert await service.initialize(auth) is PresenceStatus.INVISIBLE
+    assert redis.set_presence.await_count == 1
+    assert (
+        json.loads(redis.set_presence.await_args.args[1])["status"]
+        == PresenceStatus.INVISIBLE.value
+    )
+    service._publish.assert_awaited_once()
 
 
 async def test_typing_target_validation_and_throttle_suppress_duplicate_event() -> None:

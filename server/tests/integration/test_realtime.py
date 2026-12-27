@@ -328,7 +328,8 @@ def test_multidevice_presence_direct_typing_disconnect_and_idle_timeout(
 
             second_manager, second_ws, _ = _open_and_replay(realtime_client, second_token)
             try:
-                _receive_presence(bob_ws, alice_id, "online")
+                # Reconnect restores the retained desired status before broadcasting.
+                _receive_presence(bob_ws, alice_id, "dnd")
                 second_ws.send_json({"op": "typing.start", "conversation_id": conversation["id"]})
                 typing = _receive_type(bob_ws, "typing.started")
                 assert typing["data"]["conversation_id"] == conversation["id"]

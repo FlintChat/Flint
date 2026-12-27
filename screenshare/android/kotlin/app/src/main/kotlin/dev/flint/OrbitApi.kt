@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -130,6 +131,7 @@ internal class OrbitApi(
 ) {
     private data class Access(val token: String, val expires: Long)
     private val auth = Mutex()
+    private val authGeneration = AtomicLong()
     private val lastEvent = AtomicLong()
     private val socketEpoch = AtomicLong()
     private val typingSocket = AtomicReference<Pair<Long, WebSocket>?>()
@@ -201,8 +203,11 @@ internal class OrbitApi(
         return http.newCall(req).execute().use(::newAccess)
     }
 
-    private suspend fun token(rejected: String? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun token(rejected: String? = null, expectedGeneration: Long? = null): String = withContext(Dispatchers.IO) {
         auth.withLock {
+            if (expectedGeneration != null && authGeneration.get() != expectedGeneration) {
+                throw CancellationException("Authentication changed during request")
+            }
             access?.takeIf { it.token != rejected && it.expires > Instant.now().epochSecond + 20 }
                 ?.token ?: renew().token
         }
@@ -216,6 +221,7 @@ internal class OrbitApi(
                     .put("device_name", "Flint Android")
                 if (register) payload.put("display_name", username.trim())
                 access = null
+                authGeneration.incrementAndGet()
                 lastEvent.set(0)
                 socketEpoch.incrementAndGet()
                 refresh = null
@@ -253,6 +259,7 @@ internal class OrbitApi(
                 val refreshUrl = endpoint("auth/refresh")
                 refresh = Cookie.parse(refreshUrl, header)?.takeIf { acceptsRefresh(it) && it.matches(refreshUrl) }
                 remember = refresh != null
+                authGeneration.incrementAndGet()
                 remember
             }
         }
@@ -269,6 +276,7 @@ internal class OrbitApi(
             val old = access
             val cookie = refresh
             access = null
+            authGeneration.incrementAndGet()
             lastEvent.set(0)
             socketEpoch.incrementAndGet()
             refresh = null
@@ -313,12 +321,21 @@ internal class OrbitApi(
     }
 
     private suspend fun <T> authenticated(action: (String) -> T): T {
-        val current = token()
-        return try { withContext(Dispatchers.IO) { action(current) } }
+        val generation = authGeneration.get()
+        val current = token(expectedGeneration = generation)
+        return try {
+            withContext(Dispatchers.IO) {
+                if (authGeneration.get() != generation) throw CancellationException("Authentication changed during request")
+                action(current)
+            }
+        }
         catch (failure: HttpFailure) {
             if (failure.status != 401) throw failure
-            val renewed = token(current)
-            withContext(Dispatchers.IO) { action(renewed) }
+            val renewed = token(current, generation)
+            withContext(Dispatchers.IO) {
+                if (authGeneration.get() != generation) throw CancellationException("Authentication changed during retry")
+                action(renewed)
+            }
         }
     }
 

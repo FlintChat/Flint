@@ -364,6 +364,39 @@ def test_role_hierarchy_channel_visibility_and_overrides(api_client: TestClient)
     assert api_client.delete(f"/api/v1/roles/{lower_id}", headers=owner_headers).status_code == 204
 
 
+def test_role_assignment_hides_target_state_without_server_access(api_client: TestClient) -> None:
+    owner_token, _ = _account(api_client, "role_privacy_owner")
+    member_token, _ = _account(api_client, "role_privacy_member")
+    outsider_token, _ = _account(api_client, "role_privacy_outsider")
+    owner_headers = authorization(owner_token)
+    outsider_headers = authorization(outsider_token)
+    server_id = str(_server(api_client, owner_token)["id"])
+    invite = api_client.post(
+        f"/api/v1/servers/{server_id}/invites", headers=owner_headers, json={}
+    ).json()
+    member = api_client.post(
+        f"/api/v1/invites/{invite['code']}/join",
+        headers=authorization(member_token),
+    ).json()["member"]
+    role = next(
+        item
+        for item in api_client.get(
+            f"/api/v1/servers/{server_id}/roles", headers=owner_headers
+        ).json()["items"]
+        if item["managed"] is True
+    )
+    active_target = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{member['id']}/roles/{role['id']}",
+        headers=outsider_headers,
+    )
+    missing_target = api_client.put(
+        f"/api/v1/servers/{server_id}/members/{uuid4()}/roles/{role['id']}",
+        headers=outsider_headers,
+    )
+    assert active_target.status_code == missing_target.status_code
+    assert active_target.json()["error"]["code"] == missing_target.json()["error"]["code"]
+
+
 async def test_invite_limit_expiry_ban_and_block_restrictions(
     api_client: TestClient, integration_settings: Settings
 ) -> None:

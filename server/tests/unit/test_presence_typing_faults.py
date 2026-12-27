@@ -66,6 +66,20 @@ async def test_presence_aggregate_ignores_malformed_devices_and_uses_priority() 
     assert await service.aggregate(user_id) is PresenceStatus.ONLINE
 
 
+async def test_presence_initialize_restores_invisible_before_reconnect_broadcast() -> None:
+    auth = context()
+    redis = AsyncMock()
+    redis.get.return_value = PresenceStatus.INVISIBLE.value
+    redis.presence_values.return_value = []
+    service = PresenceService(cast(Any, None), redis, Settings(environment="test"))
+    service._publish = AsyncMock()  # type: ignore[method-assign]
+
+    assert await service.initialize(auth) is PresenceStatus.INVISIBLE
+    assert redis.set_presence.await_count == 1
+    assert redis.set_presence.await_args.args[1] == PresenceStatus.INVISIBLE.value
+    service._publish.assert_awaited_once()
+
+
 async def test_typing_target_validation_and_throttle_suppress_duplicate_event() -> None:
     redis = EphemeralRedis()
     service = TypingService(cast(Any, None), cast(Any, redis), Settings(environment="test"))

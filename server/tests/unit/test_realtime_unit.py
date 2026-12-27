@@ -204,6 +204,23 @@ async def test_connection_guard_distinguishes_resync_from_slow_consumer() -> Non
     slow_socket.close.assert_awaited_once_with(code=4408, reason="slow_consumer")
 
 
+async def test_session_guard_closes_before_replay_can_continue_after_revocation() -> None:
+    socket = AsyncMock()
+    connection = RealtimeConnection(
+        socket,
+        cast(Any, None),
+        Settings(environment="test"),
+        _context(),
+        after=0,
+    )
+    connection._check_session = AsyncMock(  # type: ignore[method-assign]
+        side_effect=ApiError(401, "session_revoked", "Session ended")
+    )
+
+    assert await connection._ensure_session() is False
+    socket.close.assert_awaited_once_with(code=4401, reason="session_revoked")
+
+
 class SessionDatabase:
     @asynccontextmanager
     async def sessions(self) -> AsyncIterator[object]:

@@ -31,6 +31,10 @@ def presence_registry_key(user_id: UUID) -> str:
     return f"orbitchat:presence-index:{user_id}"
 
 
+def desired_presence_key(user_id: UUID) -> str:
+    return f"orbitchat:presence-desired:{user_id}"
+
+
 class PresenceService:
     def __init__(
         self,
@@ -46,6 +50,25 @@ class PresenceService:
         self.connection_id = connection_id
 
     async def set(self, context: AuthContext, status: PresenceStatus) -> PresenceStatus:
+        await self.redis.set_presence(
+            desired_presence_key(context.user.id),
+            status.value,
+            max(self.settings.refresh_token_ttl_seconds, 86400),
+        )
+        return await self._set_session_status(context, status)
+
+    async def initialize(self, context: AuthContext) -> PresenceStatus:
+        """Restore the last requested status before publishing reconnect presence."""
+        raw = await self.redis.get(desired_presence_key(context.user.id))
+        try:
+            status = PresenceStatus(raw or PresenceStatus.ONLINE.value)
+        except ValueError:
+            status = PresenceStatus.ONLINE
+        return await self._set_session_status(context, status)
+
+    async def _set_session_status(
+        self, context: AuthContext, status: PresenceStatus
+    ) -> PresenceStatus:
         now = datetime.now(UTC)
         await self.redis.set_presence(
             presence_session_key(context.user.id, context.session.id, self.connection_id),

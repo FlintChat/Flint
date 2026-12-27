@@ -91,6 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = AppWindow::new()?;
     let workspace = tempfile::Builder::new()
         .prefix("flint-app-sounds-check-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()?;
     let folder = workspace.path().to_path_buf();
     std::env::set_var("FLINT_PREVIEW_CONFIG_DIR", &folder);

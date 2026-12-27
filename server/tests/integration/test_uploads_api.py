@@ -1287,7 +1287,17 @@ def test_avatar_upload_policy(api_client: TestClient) -> None:
         purpose="avatar",
     )
     assert response.status_code == 422
-    for mime, name in [("image/gif", "file.gif"), ("image/webp", "file.webp")]:
+    gif = _prepare(
+        api_client,
+        token,
+        None,
+        b"invalid",
+        filename="file.gif",
+        content_type="image/gif",
+        purpose="avatar",
+    )
+    assert gif.status_code == 422
+    for mime, name in [("image/webp", "file.webp")]:
         response = _prepare(
             api_client, token, None, b"invalid", filename=name, content_type=mime, purpose="avatar"
         )

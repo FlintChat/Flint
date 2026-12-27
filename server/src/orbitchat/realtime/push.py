@@ -49,11 +49,6 @@ class FirebasePush:
         message = cast(dict[str, Any], raw_message)
         if message.get("author_id") == str(recipient):
             return
-        body = str(message.get("content") or "").replace("\x00", " ").strip()
-        if not body:
-            attachments = message.get("attachments")
-            body = "Photo" if isinstance(attachments, list) and attachments else "New message"
-        body = " ".join(body.split())[:240]
         conversation = str(message.get("direct_conversation_id") or "")
         message_id = str(message.get("id") or "")
         rows = list(
@@ -65,21 +60,22 @@ class FirebasePush:
         )
         for subscription in rows:
             ok = await asyncio.to_thread(
-                self._send, subscription.token, conversation, message_id, body
+                self._send, subscription.token, conversation, message_id
             )
             if ok is False:
                 await session.execute(
                     delete(PushSubscription).where(PushSubscription.id == subscription.id)
                 )
 
-    def _send(self, token: str, conversation: str, message_id: str, body: str) -> bool | None:
+    def _send(self, token: str, conversation: str, message_id: str) -> bool | None:
         if self._session is None or self.project_id is None:
             return None
         payload: dict[str, Any] = {
             "message": {
                 "token": token,
-                "notification": {"title": "Flint", "body": body},
-                "data": {"conversation_id": conversation, "message_id": message_id, "body": body},
+                # Data-only delivery prevents FCM or the OS from displaying private message
+                # text before the app can re-check the current authenticated session.
+                "data": {"conversation_id": conversation, "message_id": message_id},
                 "android": {
                     "priority": "HIGH",
                     "notification": {

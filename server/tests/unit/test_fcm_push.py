@@ -18,8 +18,8 @@ async def test_fcm_push_sends_private_high_priority_preview() -> None:
     push = object.__new__(FirebasePush)
     push.project_id = "flint-test"
     push._session = object()
-    push._send = lambda token, conversation, message_id, body: (
-        calls.append((token, conversation, message_id, body)) or True
+    push._send = lambda token, conversation, message_id: (
+        calls.append((token, conversation, message_id)) or True
     )
     calls: list[tuple[str, str, str, str]] = []
     session = SimpleNamespace(
@@ -45,7 +45,7 @@ async def test_fcm_push_sends_private_high_priority_preview() -> None:
 
     await push.deliver(session, recipient, event)
 
-    assert calls == [(token, str(conversation_id), str(message_id), "hello from Flint")]
+    assert calls == [(token, str(conversation_id), str(message_id))]
 
 
 @pytest.mark.asyncio

@@ -32,9 +32,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Validate Compose configuration with ephemeral credentials
         run: |
-          export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
-          export MINIO_ROOT_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-          export LIVEKIT_API_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          postgres_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          minio_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          livekit_secret="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::${postgres_password}"
+          echo "::add-mask::${minio_password}"
+          echo "::add-mask::${livekit_secret}"
+          export POSTGRES_PASSWORD="${postgres_password}"
+          export MINIO_ROOT_PASSWORD="${minio_password}"
+          export LIVEKIT_API_SECRET="${livekit_secret}"
           docker compose --env-file .env.example -f compose.yaml -f compose.test.yaml config --quiet
 # New client integration jobs are pending implementation.
 # Backend integration remains in backend.yml and compose.test.yaml.

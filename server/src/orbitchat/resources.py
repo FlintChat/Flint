@@ -72,7 +72,9 @@ class ApplicationResources:
         await self.multipart_worker.start()
         # Voice eviction is a security control and must not depend on realtime publishing.
         if realtime:
-            await self.push.start()
+            push = getattr(self, "push", None)
+            if push is not None:
+                await push.start()
             await self.outbox_publisher.start()
         if voice_evictions:
             await self.voice_evictions.start()
@@ -82,6 +84,8 @@ class ApplicationResources:
         await self.multipart_worker.close()
         await self.voice_evictions.close()
         await self.outbox_publisher.close()
-        await self.push.close()
+        push = getattr(self, "push", None)
+        if push is not None:
+            await push.close()
         await self.redis.close()
         await self.database.close()

@@ -9,7 +9,7 @@ import threading
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, cast
 
 from orbitchat.adapters.storage import StorageResponse
 from orbitchat.config import Settings
@@ -90,7 +90,8 @@ def _copy_response(
     output: BinaryIO | None = None
     try:
         # Successful return transfers this handle to completion; a local context would close it.
-        output = tempfile.TemporaryFile(mode="w+b", dir=directory)  # noqa: SIM115
+        file = cast(BinaryIO, tempfile.TemporaryFile(mode="w+b", dir=directory))  # noqa: SIM115
+        output = file
         digest = hashlib.sha256()
         size = 0
         next_space_check = 0
@@ -102,16 +103,16 @@ def _copy_response(
                 if shutil.disk_usage(directory or tempfile.gettempdir()).free < min_free_bytes:
                     raise OSError("upload spool free-space reserve exhausted")
                 next_space_check = size + 8 * 1024 * 1024
-            output.write(chunk)
+            file.write(chunk)
             digest.update(chunk)
             size += len(chunk)
             if size > expected_size:
                 break
         if stop.is_set():
             raise OSError("upload verification cancelled")
-        output.flush()
-        output.seek(0)
-        return UploadSpool(output, size, digest.hexdigest())
+        file.flush()
+        file.seek(0)
+        return UploadSpool(file, size, digest.hexdigest())
     except BaseException:
         if output is not None:
             output.close()

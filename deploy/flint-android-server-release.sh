@@ -23,8 +23,8 @@ from pathlib import Path
 gradle_path, properties_path, live, live_code = sys.argv[1:]
 gradle = Path(gradle_path).read_text()
 properties = Path(properties_path).read_text()
-version_match = re.search(r'^flintVersionName=(\d+\.\d+\.\d+)$', properties, re.M)
-code_match = re.search(r'^flintVersionCode=(\d+)$', properties, re.M)
+version_match = re.search(r'flintVersionName\s*=\s*(\d+\.\d+\.\d+)', properties)
+code_match = re.search(r'flintVersionCode\s*=\s*(\d+)', properties)
 if version_match and code_match:
     source, source_code = version_match.group(1), int(code_match.group(1))
 else:

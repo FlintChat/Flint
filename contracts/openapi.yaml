@@ -4706,9 +4706,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ChannelUpdate'
-            example:
-              allow_permissions: 0
-              deny_permissions: 0
+            example: {}
       responses:
         '200':
           description: Successful Response
@@ -10859,18 +10857,6 @@ components:
             minimum: 0.0
           - type: 'null'
           title: Slowmode Seconds
-        allow_permissions:
-          type: integer
-          maximum: 1073758207.0
-          minimum: 0.0
-          title: Allow Permissions
-          default: 0
-        deny_permissions:
-          type: integer
-          maximum: 1073758207.0
-          minimum: 0.0
-          title: Deny Permissions
-          default: 0
         reason:
           anyOf:
           - type: string

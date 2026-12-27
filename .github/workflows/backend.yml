@@ -104,6 +104,7 @@ jobs:
         run: |
           uv export --frozen --no-emit-project --format requirements-txt \
             --output-file "${RUNNER_TEMP}/locked-requirements.txt" >/dev/null
+          # CVE-2026-137940: remove this exception once a fixed Pillow release resolves in uv.lock.
           uv run pip-audit --strict --disable-pip \
             --ignore-vuln CVE-2026-137940 \
             --requirement "${RUNNER_TEMP}/locked-requirements.txt" \

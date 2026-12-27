@@ -30,12 +30,15 @@ pyright
 pip-audit
 ```
 
-The dependency audit currently records CVE-2026-137940 for Pillow 13.0.0. The
-upstream fixed release is not available in the locked package index yet. The
-application never imports or calls `PIL.ImageMath`, which is the vulnerable
-operation. The CI audit keeps an explicit ignore for this CVE until Pillow
-publishes a fixed version, and the ignore must be removed as part of that
-upgrade.
+The dependency audit currently records [CVE-2026-137940](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9)
+for Pillow 13.0.0. As reviewed by the backend maintainers on 2026-12-27,
+[PyPI still publishes 13.0.0 as the latest Pillow release](https://pypi.org/project/pillow/),
+so the locked package index has no fixed release to resolve. The application never imports or calls
+`PIL.ImageMath`, which is the vulnerable operation. The CI audit keeps one
+explicit ignore for this CVE until a fixed release is published and resolved in
+`uv.lock`. Recheck this exception on each dependency update. Remove it,
+regenerate the lockfile, and rerun the strict audit plus upload-validation tests
+as soon as that release is available.
 
 Production startup never calls `metadata.create_all`; migrations are an explicit deployment job.
 `GET /api/v1/health/ready` reports degraded until PostgreSQL is on revision `20261009_0013`, Redis

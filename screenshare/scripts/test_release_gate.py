@@ -1,7 +1,7 @@
 import importlib.util
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,13 +69,28 @@ class ReleaseGateTests(unittest.TestCase):
             sha = run("rev-parse", "HEAD").stdout.strip()
             self.assertEqual(gate.changed_files(repo, sha), ["screenshare/client.rs"])
 
-    def test_release_jobs_bind_downstream_checkouts_to_gate_sha(self):
+    def test_release_jobs_bind_downstream_checkouts_to_event_sha(self):
         workflow = (ROOT / ".github/workflows/release-after-green.yml").read_text()
         downstream = workflow.split("  build-windows:", 1)[1]
         self.assertNotIn("ref: main", downstream)
-        self.assertGreaterEqual(
-            downstream.count("ref: ${{ needs.gate.outputs.release_sha }}"), 5
+        self.assertNotIn("ref: ${{ needs.gate.outputs.release_sha }}", downstream)
+        gate = workflow.split("  gate:", 1)[1].split("  build-windows:", 1)[0]
+        self.assertIn("ref: main", gate)
+        jobs = (
+            "build-windows",
+            "build-linux",
+            "sign-manifest",
+            "build-android",
+            "publish",
         )
+        starts = sorted((workflow.index(f"\n  {job}:") + 1, job) for job in jobs)
+        for index, (_, job) in enumerate(starts):
+            end = starts[index + 1][0] if index + 1 < len(starts) else len(workflow)
+            block = workflow[starts[index][0] : end]
+            self.assertIn("ref: ${{ github.sha }}", block, job)
+            self.assertIn("needs.gate.outputs.release_sha == github.sha", block, job)
+        self.assertEqual(downstream.count("ref: ${{ github.sha }}"), 5)
+        self.assertEqual(downstream.count("--release-sha ${{ github.sha }}"), 1)
 
 
 if __name__ == "__main__":

@@ -116,6 +116,9 @@ jobs:
           path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-*
+            ~/.gradle/caches/transforms-*
+            ~/.gradle/caches/9.9.4
           key: android-jvm-v1-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
           restore-keys: |
             android-jvm-v1-${{ runner.os }}-
@@ -144,6 +147,9 @@ jobs:
           path: |
             ~/.gradle/wrapper/dists
             ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-*
+            ~/.gradle/caches/transforms-*
+            ~/.gradle/caches/9.9.4
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   preview:

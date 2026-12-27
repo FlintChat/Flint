@@ -244,10 +244,7 @@ class ChannelService:
         deny_permissions: int = getattr(payload, "deny_permissions", 0)
         validate_permission_bits(allow_permissions)
         validate_permission_bits(deny_permissions)
-        if (
-            actor.server.owner_id != context.user.id
-            and allow_permissions & ~actor.permissions
-        ):
+        if actor.server.owner_id != context.user.id and allow_permissions & ~actor.permissions:
             raise ApiError(
                 403, "permission_escalation_denied", "Cannot grant unavailable permissions"
             )

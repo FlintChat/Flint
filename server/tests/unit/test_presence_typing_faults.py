@@ -29,6 +29,11 @@ class EphemeralRedis:
         self.published.append((key, value))
         return False
 
+    async def set_presence(
+        self, key: str, value: str, _ttl: int, *, registry_key: str | None = None
+    ) -> None:
+        self.published.append((key, value))
+
 
 def context() -> AuthContext:
     return cast(

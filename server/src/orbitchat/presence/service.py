@@ -55,7 +55,8 @@ class PresenceService:
             status.value,
             max(self.settings.refresh_token_ttl_seconds, 86400),
         )
-        return await self._set_session_status(context, status)
+        await self._set_session_status(context, status)
+        return status
 
     async def initialize(self, context: AuthContext) -> PresenceStatus:
         """Restore the last requested status before publishing reconnect presence."""
@@ -64,7 +65,8 @@ class PresenceService:
             status = PresenceStatus(raw or PresenceStatus.ONLINE.value)
         except ValueError:
             status = PresenceStatus.ONLINE
-        return await self._set_session_status(context, status)
+        await self._set_session_status(context, status)
+        return status
 
     async def _set_session_status(
         self, context: AuthContext, status: PresenceStatus

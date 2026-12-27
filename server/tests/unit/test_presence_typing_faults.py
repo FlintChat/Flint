@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
@@ -76,7 +77,7 @@ async def test_presence_initialize_restores_invisible_before_reconnect_broadcast
 
     assert await service.initialize(auth) is PresenceStatus.INVISIBLE
     assert redis.set_presence.await_count == 1
-    assert redis.set_presence.await_args.args[1] == PresenceStatus.INVISIBLE.value
+    assert json.loads(redis.set_presence.await_args.args[1])["status"] == PresenceStatus.INVISIBLE.value
     service._publish.assert_awaited_once()
 
 

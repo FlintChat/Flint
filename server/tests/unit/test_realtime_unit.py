@@ -228,7 +228,11 @@ class SessionDatabase:
 
 
 def _resources(*, redis: object = None) -> Any:
-    return SimpleNamespace(database=SessionDatabase(), redis=redis)
+    return SimpleNamespace(
+        database=SessionDatabase(),
+        redis=redis,
+        session_checks=SimpleNamespace(check=AsyncMock()),
+    )
 
 
 async def test_redis_listener_discards_malformed_frames_and_queues_valid_event() -> None:

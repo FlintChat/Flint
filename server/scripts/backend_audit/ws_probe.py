@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import secrets
 import time
 from contextlib import AsyncExitStack
 from uuid import uuid4
@@ -20,6 +21,7 @@ WS = f"ws://localhost:{API_PORT}/api/v1/realtime"
 OPERATIONS = int(os.getenv("ORBITCHAT_AUDIT_OPERATIONS", "30"))
 REPEATS = int(os.getenv("ORBITCHAT_AUDIT_REPEATS", "3"))
 SUBSCRIBERS = int(os.getenv("ORBITCHAT_AUDIT_SUBSCRIBERS", "1"))
+FIXTURE_PASSWORD = os.getenv("ORBITCHAT_AUDIT_PASSWORD") or secrets.token_urlsafe(24)
 
 
 async def next_event(socket, event_type, message_id=None):
@@ -48,7 +50,7 @@ async def main():
                 json={
                     "username": f"ws.u{index}.{RUN}",
                     "display_name": f"Fixture {index}",
-                    "password": "fixture used once inside disposable network",
+                    "password": FIXTURE_PASSWORD,
                     "device_name": RUN,
                 },
             )

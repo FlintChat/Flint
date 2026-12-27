@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,21 +18,43 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = ROOT / "server/docs/verification/artifacts/upload-policy-012"
 IMAGE = "orbitchat-backend-native019:test"
+SECRET_ENVIRONMENT = {
+    "POSTGRES_PASSWORD": os.getenv("POSTGRES_PASSWORD") or secrets.token_urlsafe(24),
+    "MINIO_ROOT_PASSWORD": os.getenv("MINIO_ROOT_PASSWORD") or secrets.token_urlsafe(32),
+    "LIVEKIT_API_SECRET": os.getenv("LIVEKIT_API_SECRET") or secrets.token_urlsafe(32),
+}
+os.environ.update(SECRET_ENVIRONMENT)
+os.environ.update(
+    {
+        "ORBITCHAT_DATABASE_URL": (
+            "postgresql+asyncpg://test:"
+            f"{os.environ['POSTGRES_PASSWORD']}@postgres-test:5432/orbitchat_test"
+        ),
+        "ORBITCHAT_MINIO_SECRET_KEY": os.environ["MINIO_ROOT_PASSWORD"],
+        "ORBITCHAT_LIVEKIT_API_SECRET": os.environ["LIVEKIT_API_SECRET"],
+    }
+)
+SECRET_PASSTHROUGH = {
+    *SECRET_ENVIRONMENT,
+    "ORBITCHAT_DATABASE_URL",
+    "ORBITCHAT_MINIO_SECRET_KEY",
+    "ORBITCHAT_LIVEKIT_API_SECRET",
+}
 ENVIRONMENT = {
     "DISABLE_TELEMETRY": "1",
     "PYTHONPATH": "/workspace/server/src",
     "ORBITCHAT_ENVIRONMENT": "test",
     "ORBITCHAT_RUN_INTEGRATION": "1",
-    "ORBITCHAT_DATABASE_URL": "postgresql+asyncpg://test:test-only-not-production@postgres-test:5432/orbitchat_test",
+    "ORBITCHAT_DATABASE_URL": "postgresql+asyncpg://test:${POSTGRES_PASSWORD}@postgres-test:5432/orbitchat_test",
     "ORBITCHAT_REDIS_URL": "redis://redis-test:6379/0",
     "ORBITCHAT_MINIO_ENDPOINT": "minio-test:9000",
     "ORBITCHAT_MINIO_PUBLIC_ENDPOINT": "minio-test:9000",
     "ORBITCHAT_MINIO_ACCESS_KEY": "test",
-    "ORBITCHAT_MINIO_SECRET_KEY": "test-only-not-production",
+    "ORBITCHAT_MINIO_SECRET_KEY": "${MINIO_ROOT_PASSWORD}",
     "ORBITCHAT_LIVEKIT_URL": "http://livekit-test:7880",
     "ORBITCHAT_LIVEKIT_PUBLIC_URL": "ws://livekit-test:7880",
     "ORBITCHAT_LIVEKIT_API_KEY": "devkey",
-    "ORBITCHAT_LIVEKIT_API_SECRET": "test-only-livekit-secret-with-32-characters",
+    "ORBITCHAT_LIVEKIT_API_SECRET": "${LIVEKIT_API_SECRET}",
     "COVERAGE_FILE": "/artifacts/backend.coverage",
 }
 
@@ -47,7 +70,10 @@ def container(command: list[str], *, network: bool = True) -> list[str]:
         "/workspace/server",
     ]
     for key, value in ENVIRONMENT.items():
-        args += ["-e", f"{key}={value}"]
+        if key in SECRET_PASSTHROUGH:
+            args += ["-e", key]
+        else:
+            args += ["-e", f"{key}={value}"]
     return [*args, IMAGE, *command]
 
 

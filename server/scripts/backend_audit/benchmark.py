@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import secrets
 import statistics
 import time
 from collections import Counter
@@ -22,6 +23,7 @@ SAMPLES = int(os.getenv("ORBITCHAT_AUDIT_OPERATIONS", "120"))
 REPEATS = int(os.getenv("ORBITCHAT_AUDIT_REPEATS", "3"))
 RUN_ID = os.getenv("ORBITCHAT_AUDIT_RUN_ID")
 RUN = uuid4().hex[:8]
+FIXTURE_PASSWORD = os.getenv("ORBITCHAT_AUDIT_PASSWORD") or secrets.token_urlsafe(24)
 
 
 def emit(kind, **fields):
@@ -47,7 +49,7 @@ async def setup(client, db):
         body = {
             "username": f"audit.{name}.{RUN}",
             "display_name": name,
-            "password": "fixture used once inside disposable network",
+            "password": FIXTURE_PASSWORD,
             "device_name": RUN,
         }
         token = (await json_request(client, "POST", "/auth/register", 201, json=body))[

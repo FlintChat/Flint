@@ -35,9 +35,6 @@ env:
   MINIO_IMAGE: "orbitchat-minio:ci"
   MINIO_MC_IMAGE: "orbitchat-minio-bootstrap:ci"
   LIVEKIT_IMAGE: "livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2"
-  POSTGRES_PASSWORD: "ci-only-postgres-password"
-  MINIO_SECRET_KEY: "ci-only-minio-secret-key"
-  LIVEKIT_API_SECRET: "ci-only-livekit-secret-with-32-characters"
 
 jobs:
   verify:
@@ -76,6 +73,17 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/orbitchat-backend-reports"
           chmod 0777 "${RUNNER_TEMP}/orbitchat-backend-reports"
           echo "CI_PREFIX=orbitchat-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "${GITHUB_ENV}"
+          postgres_password="$(python -c 'import secrets; print(secrets.token_urlsafe(24))')"
+          minio_secret="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          livekit_secret="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          echo "::add-mask::${postgres_password}"
+          echo "::add-mask::${minio_secret}"
+          echo "::add-mask::${livekit_secret}"
+          {
+            echo "POSTGRES_PASSWORD=${postgres_password}"
+            echo "MINIO_SECRET_KEY=${minio_secret}"
+            echo "LIVEKIT_API_SECRET=${livekit_secret}"
+          } >> "${GITHUB_ENV}"
 
       - name: Formatting, lint, and strict types
         run: |

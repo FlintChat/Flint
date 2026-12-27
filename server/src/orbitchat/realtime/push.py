@@ -26,7 +26,10 @@ _SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 
 
 class FirebasePush:
-    """Best-effort FCM sender. Missing credentials deliberately disables push."""
+    """Best-effort FCM sender. Missing credentials deliberately disables push.
+
+    Delivery remains optional and must never block durable realtime publication.
+    """
 
     def __init__(self, settings: Settings, database: Database | None = None) -> None:
         self.project_id = settings.fcm_project_id

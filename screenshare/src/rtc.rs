@@ -1010,6 +1010,9 @@ impl Rtc {
         *permit = Some(token.clone());
         (token, id)
     }
+    pub fn set_screen_audio_consent(&self, enabled: bool) {
+        self.screen_audio_request.store(enabled, Ordering::Release);
+    }
     pub fn cancel_capture(&self) -> u64 {
         let mut permit = self.capture_permit.lock().unwrap();
         let old = self.capture_generation.fetch_add(1, Ordering::AcqRel);
@@ -1306,7 +1309,6 @@ impl Rtc {
             }
         };
         let stop = settings.request_cancel.clone();
-        self.screen_audio_request.store(settings.capture_audio, Ordering::Release);
         if let Some(encoder)=hardware.as_ref(){encoder.activate();}
         let audio = if settings.capture_audio && !settings.camera {
             let audio_stop = stop.child_token();
@@ -1316,7 +1318,6 @@ impl Rtc {
             } else {
                 Err("Screen audio consent was withdrawn.".into())
             };
-            self.screen_audio_pending_stop.lock().unwrap().take();
             match result {
                 Ok(sid) if self.screen_audio_request.load(Ordering::Acquire) && !audio_stop.is_cancelled() => Some(ScreenAudio { capture_id: settings.request_id, original_sid: sid.clone(), sid, stop: audio_stop }),
                 Ok(sid) => {
@@ -1356,6 +1357,14 @@ impl Rtc {
             done: finished,
         });
         drop(capture);
+        let mut audio = audio;
+        if !self.screen_audio_request.load(Ordering::Acquire) {
+            if let Some(stale) = audio.take() {
+                stale.stop.cancel();
+                let _ = self.room.local_participant().unpublish_track(&stale.sid).await;
+            }
+        }
+        self.screen_audio_pending_stop.lock().unwrap().take();
         *self.screen_audio.lock().unwrap() = audio;
         *self.stats.lock().unwrap() = crate::media_stats::MediaStats {
             status: "Waiting for encoded RTP frames".into(),
@@ -1684,6 +1693,7 @@ impl Rtc {
                     _ => return Ok(()),
                 }
             };
+            *self.screen_audio_pending_stop.lock().unwrap() = Some(stop.clone());
             let sid = self.start_screen_audio(stop.clone(), bitrate).await?;
             let keep = self.screen_audio_request.load(Ordering::Acquire)
                 && !stop.is_cancelled()
@@ -1697,6 +1707,7 @@ impl Rtc {
                 stop.cancel();
                 let _ = self.room.local_participant().unpublish_track(&sid).await;
             }
+            self.screen_audio_pending_stop.lock().unwrap().take();
             Ok(())
         }.await;
         self.screen_audio_pending.store(false, Ordering::Release);

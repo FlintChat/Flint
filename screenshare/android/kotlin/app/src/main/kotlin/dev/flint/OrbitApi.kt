@@ -66,7 +66,9 @@ internal data class Attachment(
         (type.isBlank() || type.substringBefore(';').trim().equals("application/octet-stream", ignoreCase = true))
     // Older servers stored video claims as opaque files before the expanded MIME policy.
     // Keep those attachments visible and playable based on their trusted filename extension.
-    val genericVideo get() = name.substringAfterLast('.', "").lowercase() in
+    private val normalizedExtension get() = name.substringBefore('?').substringBefore('#')
+        .substringAfterLast('.', "").trim().lowercase()
+    val genericVideo get() = normalizedExtension in
         setOf("3gp", "3g2", "avi", "flv", "m2v", "mkv", "mov", "mpe", "mpeg", "mpg", "ogv", "wmv") &&
         (type.isBlank() || type.substringBefore(';').trim().equals("application/octet-stream", ignoreCase = true))
     val image get() = type.startsWith("image/", ignoreCase = true) || genericWebp

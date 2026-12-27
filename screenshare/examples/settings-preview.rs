@@ -70,10 +70,11 @@ fn render(window: &MinimalSoftwareWindow, path: &str) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Headless(window.clone())))?;
-    let workspace = tempfile::Builder::new()
-        .prefix("flint-settings-check-")
-        .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()?;
+    let mut workspace_builder = tempfile::Builder::new();
+    workspace_builder.prefix("flint-settings-check-");
+    #[cfg(unix)]
+    workspace_builder.permissions(std::fs::Permissions::from_mode(0o700));
+    let workspace = workspace_builder.tempdir()?;
     let root = workspace.path().to_path_buf();
     std::env::set_var("FLINT_PREVIEW_CONFIG_DIR", &root);
     let folder = root.join("screenshare");

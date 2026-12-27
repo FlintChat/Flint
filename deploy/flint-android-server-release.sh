@@ -82,3 +82,4 @@ manifest={"schema":1,"version":version,"version_code":int(code),"url":f"https://
 print(json.dumps({"version":version,"version_code":int(code),"bytes":len(raw),"sha256":manifest["sha256"]}))
 PY
 chown -R 1000:1000 "$worktree"
+rm -f "$output"/*.idsig

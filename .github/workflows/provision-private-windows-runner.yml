@@ -27,7 +27,10 @@ jobs:
             Where-Object Path -like '*flint-signer-server-runner*' |
             Stop-Process -Force -ErrorAction SilentlyContinue
           if (Test-Path -LiteralPath $root) {
-            cmd.exe /d /c "rmdir /s /q `"$root`"" | Out-Null
+            Get-ChildItem -LiteralPath $root -Force | ForEach-Object {
+              $_.Attributes = 'Normal'
+            }
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction Stop
           }
           New-Item -ItemType Directory -Force -Path $root | Out-Null
           $oldNativePreference = $PSNativeCommandUseErrorActionPreference

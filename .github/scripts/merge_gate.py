@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Fail-closed pull request gate for the workflows relevant to changed paths."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from typing import Any
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPT_DIR))
+
+from release_gate import classify_paths, required_workflows
+
+REPOSITORY = os.environ["GITHUB_REPOSITORY"]
+TOKEN = os.environ["GITHUB_TOKEN"]
+HEAD_SHA = os.environ["GITHUB_SHA"]
+EVENT_PATH = Path(os.environ["GITHUB_EVENT_PATH"])
+
+
+def api(path: str) -> dict[str, Any]:
+    request = Request(
+        "https://api.github.com" + path,
+        headers={
+            "Authorization": "Bearer " + TOKEN,
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "flint-merge-gate",
+        },
+    )
+    with urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+def changed_files() -> list[str]:
+    event = json.loads(EVENT_PATH.read_text(encoding="utf-8"))
+    base = ((event.get("pull_request") or {}).get("base") or {}).get("sha")
+    if not base:
+        base = ((event.get("merge_group") or {}).get("base_sha"))
+    if not base:
+        base = subprocess.run(
+            ["git", "rev-parse", "HEAD^"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+    result = subprocess.run(
+        ["git", "diff", "--name-only", base, HEAD_SHA],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return [line for line in result.stdout.splitlines() if line]
+
+
+def workflow_runs() -> list[dict[str, Any]]:
+    query = urlencode({"head_sha": HEAD_SHA, "per_page": "100"})
+    data = api(f"/repos/{REPOSITORY}/actions/runs?{query}")
+    runs = data.get("workflow_runs") or []
+    return [
+        run
+        for run in runs
+        if run.get("head_sha") == HEAD_SHA
+        and run.get("event") == "pull_request"
+        and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
+        and (run.get("repository") or {}).get("full_name") == REPOSITORY
+    ]
+
+
+def check(required: list[str]) -> dict[str, str]:
+    runs = workflow_runs()
+    result: dict[str, str] = {}
+    for workflow in required:
+        candidates = [run for run in runs if run.get("name") == workflow]
+        if not candidates:
+            result[workflow] = "missing"
+            continue
+        latest = max(candidates, key=lambda run: (run.get("id", 0), run.get("run_attempt", 0)))
+        if latest.get("status") == "completed" and latest.get("conclusion") == "success":
+            result[workflow] = "success"
+        else:
+            result[workflow] = f"{latest.get('status')}/{latest.get('conclusion')}"
+    return result
+
+
+def main() -> int:
+    scope = classify_paths(changed_files())
+    required = required_workflows(scope)
+    print(json.dumps({"scope": scope, "required": required}, sort_keys=True))
+    if not required:
+        print("No path-specific workflows are required")
+        return 0
+    deadline = time.monotonic() + 1800
+    while True:
+        states = check(required)
+        print(json.dumps(states, sort_keys=True), flush=True)
+        if all(value == "success" for value in states.values()):
+            return 0
+        if any(value.endswith("/failure") or value.endswith("/cancelled") for value in states.values()):
+            print("Required workflow failed: " + json.dumps(states, sort_keys=True), file=sys.stderr)
+            return 1
+        if time.monotonic() >= deadline:
+            print("Timed out waiting for required workflows: " + json.dumps(states, sort_keys=True), file=sys.stderr)
+            return 1
+        time.sleep(10)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -297,3 +297,5 @@ if __name__ == "__main__":
     except (GateError, subprocess.CalledProcessError) as error:
         print(f"::error::{error}", file=sys.stderr)
         raise SystemExit(1)
+
+# Evidence metadata refreshed after gate classification fix.

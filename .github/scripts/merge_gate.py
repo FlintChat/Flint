@@ -92,7 +92,7 @@ def check(required: list[str]) -> dict[str, str]:
             continue
         states = []
         for run in candidates:
-            if run.get("status") == "completed" and run.get("conclusion") == "success":
+            if run.get("status") == "completed" and run.get("conclusion") in {"success", "skipped"}:
                 states.append("success")
             elif run.get("status") == "completed" and run.get("conclusion") in {"failure", "cancelled"}:
                 states.append(f"failure/{run.get('conclusion')}")

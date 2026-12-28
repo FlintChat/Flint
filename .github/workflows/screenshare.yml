@@ -61,7 +61,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace-${{ matrix.shard }}
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/workspace-${{ matrix.shard }}.json -- ${{ matrix.command }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-windows-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -114,7 +114,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: task-workflow
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -191,7 +191,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace-${{ matrix.shard }}
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/workspace-${{ matrix.shard }}.json -- ${{ matrix.command }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-linux-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -270,7 +270,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: task-workflow
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}

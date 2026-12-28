@@ -134,7 +134,7 @@ jobs:
             --input "$output/windows-runtime" `
             --output "$output/Flint-windows-runtime.zip"
           if ($LASTEXITCODE) { throw "Windows packaging failed" }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: flint-windows-${{ github.sha }}
           path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
@@ -177,7 +177,7 @@ jobs:
           python screenshare/scripts/package-arch.py \
             --input "$output/arch-runtime" \
             --output "$output/arch-package"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: flint-linux-${{ github.sha }}
           path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
@@ -232,7 +232,7 @@ jobs:
             -OutputDirectory $out
           if ($LASTEXITCODE) { throw "Manifest signing failed" }
           Copy-Item -LiteralPath $windows,$arch -Destination $out
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: flint-signed-release-${{ github.sha }}
           path: ${{ runner.temp }}/flint-release-${{ github.run_id }}
@@ -278,7 +278,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Android build failed' }
           New-Item -ItemType Directory -Path "$out/bundle" | Out-Null
           Copy-Item -LiteralPath "$out/Flint-$version-arm64.apk","$out/mobile-update-manifest.json" -Destination "$out/bundle"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: flint-android-${{ github.sha }}
           path: ${{ runner.temp }}/android-${{ github.run_id }}-${{ github.run_attempt }}/bundle

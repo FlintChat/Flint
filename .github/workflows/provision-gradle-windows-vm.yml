@@ -1,0 +1,32 @@
+name: One-time Windows VM Gradle bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: [self-hosted, windows, x64, flint-release]
+    timeout-minutes: 20
+    steps:
+      - name: Install Gradle 8.11.1 in the runner profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '8.11.1'
+          $root = Join-Path $HOME ".gradle/wrapper/dists/gradle-$version-bin/flint"
+          $gradle = Join-Path $root "gradle-$version"
+          if (-not (Test-Path -LiteralPath (Join-Path $gradle 'bin/gradle.bat'))) {
+            New-Item -ItemType Directory -Force -Path $root | Out-Null
+            $zip = Join-Path $env:RUNNER_TEMP "gradle-$version-bin.zip"
+            Invoke-WebRequest -Uri "https://services.gradle.org/distributions/gradle-$version-bin.zip" -OutFile $zip
+            Expand-Archive -LiteralPath $zip -DestinationPath $root -Force
+            Remove-Item -LiteralPath $zip -Force
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $gradle 'bin/gradle.bat'))) { throw 'Gradle installation did not produce gradle.bat' }
+          & (Join-Path $gradle 'bin/gradle.bat') --version
+          if (-not (Test-Path -LiteralPath 'I:\ACLib\.tools\sdk')) { throw 'Android SDK path I:\ACLib\.tools\sdk is missing' }
+          Get-Item -LiteralPath (Join-Path $gradle 'bin/gradle.bat') | Select-Object FullName,Length
+          Get-Item -LiteralPath 'I:\ACLib\.tools\sdk' | Select-Object FullName

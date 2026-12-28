@@ -59,7 +59,10 @@ jobs:
             native=true
             jvm=true
             preview=true
-          elif grep -Eq '^(screenshare/android/(Cargo\.toml|Cargo\.lock|src/|preview/)|screenshare/src/|screenshare/ui/|\.cargo/)' <<<"$files"; then
+          elif grep -Eq '^screenshare/android/' <<<"$files"; then
+            native=true
+            preview=true
+          elif grep -Eq '^(screenshare/src/|screenshare/ui/|\.cargo/)' <<<"$files"; then
             native=true
             preview=true
           fi

@@ -66,21 +66,36 @@ def workflow_runs() -> list[dict[str, Any]]:
     ]
 
 
+CHECK_NAMES = {
+    "Test evidence structure": ["evidence-format"],
+    "ScreenShare": ["Require all workspace shards"],
+    "Android": ["Android arm64 compile", "Android Kotlin and Java tests", "Android headless UI and JNI tests"],
+    "Backend": ["Static, contracts, migrations, integration, security"],
+    "Integration": ["compose-validation"],
+    "CodeQL – Actions, C++, Python, JVM": ["Analyze (actions)", "Analyze (c-cpp)", "Analyze (python)", "Analyze (java-kotlin)"],
+}
+
+def check_runs() -> list[dict[str, Any]]:
+    data = api(f"/repos/{REPOSITORY}/commits/{HEAD_SHA}/check-runs?per_page=100")
+    return data.get("check_runs") or []
+
+
 def check(required: list[str]) -> dict[str, str]:
-    runs = workflow_runs()
+    runs = check_runs()
     result: dict[str, str] = {}
     for workflow in required:
-        candidates = [run for run in runs if run.get("name") == workflow]
+        names = CHECK_NAMES.get(workflow, [])
+        candidates = [run for run in runs if run.get("name") in names]
         if not candidates:
             result[workflow] = "missing"
             continue
-        latest = max(candidates, key=lambda run: (run.get("id", 0), run.get("run_attempt", 0)))
-        if latest.get("status") == "completed" and latest.get("conclusion") == "success":
-            result[workflow] = "success"
-        else:
-            result[workflow] = f"{latest.get('status')}/{latest.get('conclusion')}"
+        states = [
+            "success" if run.get("status") == "completed" and run.get("conclusion") == "success"
+            else f"{run.get('status')}/{run.get('conclusion')}"
+            for run in candidates
+        ]
+        result[workflow] = "success" if all(state == "success" for state in states) else ",".join(states)
     return result
-
 
 def main() -> int:
     scope = classify_paths(changed_files())

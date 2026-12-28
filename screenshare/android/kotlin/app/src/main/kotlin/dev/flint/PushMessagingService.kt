@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 class PushMessagingService : FirebaseMessagingService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Deprecated("FirebaseMessagingService marks this callback deprecated")
     override fun onNewToken(token: String) {
         PushRegistration.save(this, token)
         scope.launch { PushRegistration.register(this@PushMessagingService, OrbitApi(SessionStore(this@PushMessagingService))) }

@@ -101,7 +101,7 @@ jobs:
           pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 -InputDirectory "$out\runtime" -PublicTrust screenshare/update-core/update-trust.json -Output "$out\signing.json"
           python screenshare/scripts/package-runtime.py zip-windows --input "$out\runtime" --output "$out\Flint-windows-runtime.zip"
           Get-Content "$out\signing.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: flint-windows-server-signing-${{ github.sha }}
           path: ${{ runner.temp }}/flint-windows-${{ github.run_id }}

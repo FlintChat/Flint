@@ -8,11 +8,18 @@ import android.util.Log
 
 /** Permanent manifest component names. Accent order matches the saved swatch indices. */
 internal enum class LauncherIcon {
-    System, Blue, Periwinkle, Purple, Teal, Orange;
+    System, Blue, Periwinkle, Purple, Teal, Orange,
+    DarkSystem, DarkBlue, DarkPeriwinkle, DarkPurple, DarkTeal, DarkOrange;
 
     companion object {
-        fun forAccent(swatch: Int, useSystem: Boolean): LauncherIcon =
-            if (useSystem) System else entries.getOrNull(swatch + 1) ?: System
+        private val dayAccents = listOf(Blue, Periwinkle, Purple, Teal, Orange)
+        private val nightAccents = listOf(DarkBlue, DarkPeriwinkle, DarkPurple, DarkTeal, DarkOrange)
+
+        fun forAccent(swatch: Int, useSystem: Boolean, dark: Boolean): LauncherIcon {
+            val fallback = if (dark) DarkSystem else System
+            if (useSystem) return fallback
+            return (if (dark) nightAccents else dayAccents).getOrNull(swatch) ?: fallback
+        }
     }
 }
 

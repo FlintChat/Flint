@@ -131,3 +131,21 @@ Release source reference: merged PR #399.
 Release evidence format validated in PR description.
 
 Release evidence area classification: Android client.
+
+## Test Evidence
+
+Dark launcher backgrounds following #399, based on `e1303f2`.
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {"platform":"Linux","kind":"automated","area":"client","command":"gradle -p screenshare/android/kotlin --offline --max-workers=3 :app:testDebugUnitTest --tests dev.flint.LauncherIconTest :app:assembleDebug","environment":"Gradle 8.11.1, JDK 17, Android SDK 35","result":"FAIL","source":"self-reported","artifact":"No offline APK","reason":"AndroidX fragment 1.5.4 was missing from the offline cache. Retried online."},
+    {"platform":"Linux","kind":"automated","area":"client","command":"gradle -p screenshare/android/kotlin --max-workers=3 :app:testDebugUnitTest --tests dev.flint.LauncherIconTest :app:assembleDebug","environment":"Gradle 8.11.1, JDK 17, Android SDK 35","result":"PASS","source":"self-reported","artifact":"app/build/test-results/testDebugUnitTest/TEST-dev.flint.LauncherIconTest.xml, 2 tests passed. Three debug APKs built."},
+    {"platform":"Linux","kind":"automated","area":"integration","command":"python .github/scripts/check_android_apks.py","environment":"Android build tools 35.0.0","result":"PASS","source":"self-reported","artifact":"screenshare/android/kotlin/app/build/outputs/apk/debug, arm64-v8a, armeabi-v7a and x86_64"},
+    {"platform":"Linux","kind":"automated","area":"client","command":"python /tmp/flint-dark-icon/verify.py","environment":"Local AAPT2 resource and manifest inspection","result":"PASS","source":"self-reported","artifact":"All three APKs contain six explicit dark aliases with #282828 backgrounds, monochrome layers and the orange variant with stroke #D18A60."},
+    {"platform":"Windows","kind":"automated","area":"client","command":"gradle -p screenshare/android/kotlin :app:testDebugUnitTest --tests dev.flint.LauncherIconTest","environment":"Windows","result":"NOT RUN","source":"self-reported","artifact":"None","reason":"Linux environment only"}
+  ],
+  "limitations": ["The local APK inspection script is temporary. Device-specific launcher caching, icon packs and rendering have not been tested on the reporting phone. No production build or publication."]
+}
+```

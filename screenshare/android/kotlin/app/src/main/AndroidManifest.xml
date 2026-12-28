@@ -70,6 +70,48 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <activity-alias android:name=".LauncherDarkSystem" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_dark">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherDarkBlue" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_dark_blue">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherDarkPeriwinkle" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_dark_periwinkle">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherDarkPurple" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_dark_purple">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherDarkTeal" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_dark_teal">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherDarkOrange" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_dark_orange">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".IncomingCallAnswerActivity" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" />
         <receiver android:name=".IncomingCallDeclineReceiver" android:exported="false" />

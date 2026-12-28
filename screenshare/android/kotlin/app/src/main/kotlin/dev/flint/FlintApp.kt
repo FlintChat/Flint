@@ -109,7 +109,12 @@ internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
         }
     }
     val activity = LocalContext.current as? FlintActivity
-    val launcherIcon = LauncherIcon.forAccent(state.swatches, state.theme == ThemeMode.System && state.systemLauncherIcon)
+    // Some launchers cache icons from a day configuration. Select an explicit dark
+    // component so switching themes also invalidates that cached launcher entry.
+    val launcherIcon = LauncherIcon.forAccent(
+        state.swatches, state.theme == ThemeMode.System && state.systemLauncherIcon,
+        dark = !light || isSystemInDarkTheme()
+    )
     LaunchedEffect(activity, launcherIcon) {
         val context = activity?.applicationContext ?: return@LaunchedEffect
         withContext(Dispatchers.IO) { syncLauncherIcon(context, launcherIcon) }

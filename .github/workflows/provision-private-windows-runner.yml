@@ -1,0 +1,47 @@
+name: Provision private Windows release runner
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    name: Register private signer runner on the Windows VM
+    runs-on: [self-hosted, windows, x64, flint-release]
+    timeout-minutes: 15
+    steps:
+      - name: Register a second runner without exposing the token
+        shell: pwsh
+        env:
+          RUNNER_TOKEN: ${{ secrets.FLINT_PRIVATE_RUNNER_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ([string]::IsNullOrWhiteSpace($env:RUNNER_TOKEN)) { throw 'Private runner token is missing' }
+          $source = 'C:\Users\scr\flint-signer-runner'
+          $root = 'C:\Users\scr\flint-signer-server-runner'
+          if (-not (Test-Path -LiteralPath "$source\bin\Runner.Listener.exe")) { throw 'Existing runner installation is missing' }
+          if (-not (Test-Path -LiteralPath "$root\.runner")) {
+            New-Item -ItemType Directory -Force -Path $root | Out-Null
+            robocopy $source $root /E /XD _work _diag /XF .credentials .credentials_rsaparams .runner /NFL /NDL /NJH /NJS | Out-Null
+            if ($LASTEXITCODE -gt 7) { throw "Runner copy failed with code $LASTEXITCODE" }
+            Push-Location $root
+            try {
+              & .\config.cmd --unattended --replace --url 'https://github.com/Nyxaa-UXdrozd/Flint-release' `
+                --token $env:RUNNER_TOKEN --name 'flint-signer-server' `
+                --labels 'self-hosted,windows,x64,flint-release' --work '_work'
+              if ($LASTEXITCODE) { throw "Runner registration failed with code $LASTEXITCODE" }
+            } finally { Pop-Location }
+          }
+          $taskName = 'Flint Private Release Runner'
+          $taskCommand = 'cmd.exe /d /c "C:\Users\scr\flint-signer-server-runner\run.cmd"'
+          schtasks.exe /Create /TN $taskName /SC ONLOGON /TR $taskCommand /RU $env:USERNAME /F | Out-Null
+          Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
+            -ArgumentList '/d','/c','"C:\Users\scr\flint-signer-server-runner\run.cmd"' `
+            -WindowStyle Hidden
+          Start-Sleep -Seconds 8
+          if (-not (Get-Process -Name Runner.Listener -ErrorAction SilentlyContinue | Where-Object Path -like '*flint-signer-server-runner*')) {
+            throw 'Private server runner process did not start'
+          }

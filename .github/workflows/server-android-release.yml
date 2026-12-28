@@ -69,3 +69,4 @@ jobs:
           mkdir -p "$RUNNER_TEMP/android-bundle"
           scp "${opts[@]}" -r "$remote:/home/scr/flint-android-release-$sha/bundle/." "$RUNNER_TEMP/android-bundle/"
           python screenshare/android/scripts/transfer-update.py send "$RUNNER_TEMP/android-bundle"
+# PR evidence event marker

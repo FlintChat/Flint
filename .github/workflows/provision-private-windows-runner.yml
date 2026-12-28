@@ -25,8 +25,12 @@ jobs:
           if (-not (Test-Path -LiteralPath "$source\bin\Runner.Listener.exe")) { throw 'Existing runner installation is missing' }
           if (-not (Test-Path -LiteralPath "$root\.runner")) {
             New-Item -ItemType Directory -Force -Path $root | Out-Null
+            $oldNativePreference = $PSNativeCommandUseErrorActionPreference
+            $PSNativeCommandUseErrorActionPreference = $false
             robocopy $source $root /E /XD _work _diag /XF .credentials .credentials_rsaparams .runner /NFL /NDL /NJH /NJS | Out-Null
-            if ($LASTEXITCODE -gt 7) { throw "Runner copy failed with code $LASTEXITCODE" }
+            $copyExit = $LASTEXITCODE
+            $PSNativeCommandUseErrorActionPreference = $oldNativePreference
+            if ($copyExit -gt 7) { throw "Runner copy failed with code $copyExit" }
             Push-Location $root
             try {
               & .\config.cmd --unattended --replace --url 'https://github.com/Nyxaa-UXdrozd/Flint-release' `

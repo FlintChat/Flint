@@ -23,29 +23,26 @@ jobs:
           $source = 'C:\actions-runner'
           $root = 'C:\actions-runner-private'
           if (-not (Test-Path -LiteralPath "$source\bin\Runner.Listener.exe")) { throw 'Existing runner installation is missing' }
-          foreach ($configFile in @('.runner','.credentials','.credentials_rsaparams')) {
-            $configPath = Join-Path $root $configFile
-            if (Test-Path -LiteralPath $configPath) {
-              attrib.exe -R -H -S $configPath 2>$null | Out-Null
-              cmd.exe /d /c "del /f /q `"$configPath`"" | Out-Null
-            }
+          Get-Process -Name Runner.Listener -ErrorAction SilentlyContinue |
+            Where-Object Path -like '*flint-signer-server-runner*' |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+          if (Test-Path -LiteralPath $root) {
+            cmd.exe /d /c "rmdir /s /q `"$root`"" | Out-Null
           }
-          if (-not (Test-Path -LiteralPath "$root\.runner")) {
-            New-Item -ItemType Directory -Force -Path $root | Out-Null
-            $oldNativePreference = $PSNativeCommandUseErrorActionPreference
-            $PSNativeCommandUseErrorActionPreference = $false
-            robocopy $source $root /E /XD _work _diag /XF .credentials .credentials_rsaparams .runner /NFL /NDL /NJH /NJS | Out-Null
-            $copyExit = $LASTEXITCODE
-            $PSNativeCommandUseErrorActionPreference = $oldNativePreference
-            if ($copyExit -gt 7) { throw "Runner copy failed with code $copyExit" }
-            Push-Location $root
-            try {
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $oldNativePreference = $PSNativeCommandUseErrorActionPreference
+          $PSNativeCommandUseErrorActionPreference = $false
+          robocopy $source $root /E /XD _work _diag /XF .credentials .credentials_rsaparams .runner /NFL /NDL /NJH /NJS | Out-Null
+          $copyExit = $LASTEXITCODE
+          $PSNativeCommandUseErrorActionPreference = $oldNativePreference
+          if ($copyExit -gt 7) { throw "Runner copy failed with code $copyExit" }
+          Push-Location $root
+          try {
               & .\config.cmd --unattended --replace --url 'https://github.com/Nyxaa-UXdrozd/Flint-release' `
                 --token $env:RUNNER_TOKEN --name 'flint-signer-server' `
                 --labels 'self-hosted,windows,x64,flint-release' --work '_work'
               if ($LASTEXITCODE) { throw "Runner registration failed with code $LASTEXITCODE" }
-            } finally { Pop-Location }
-          }
+          } finally { Pop-Location }
           $taskName = 'Flint Private Release Runner'
           $taskCommand = 'cmd.exe /d /c "C:\actions-runner-private\run.cmd"'
           schtasks.exe /Create /TN $taskName /SC ONLOGON /TR $taskCommand /RU $env:USERNAME /F | Out-Null

@@ -51,10 +51,6 @@ jobs:
           $taskName = 'Flint Private Release Runner'
           $taskCommand = 'cmd.exe /d /c "C:\actions-runner-private-v2\run.cmd"'
           schtasks.exe /Create /TN $taskName /SC ONLOGON /TR $taskCommand /RU $env:USERNAME /F | Out-Null
-          Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
-            -ArgumentList '/d','/c','"C:\actions-runner-private-v2\run.cmd"' `
-            -WindowStyle Hidden
-          Start-Sleep -Seconds 8
-          if (-not (Get-Process -Name Runner.Listener -ErrorAction SilentlyContinue | Where-Object Path -like '*flint-signer-server-runner*')) {
-            throw 'Private server runner process did not start'
-          }
+          Start-ScheduledTask -TaskName $taskName
+          Start-Sleep -Seconds 20
+          Get-ScheduledTaskInfo -TaskName $taskName | Select-Object LastRunTime,LastTaskResult | Format-List

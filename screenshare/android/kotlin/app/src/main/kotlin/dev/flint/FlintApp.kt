@@ -41,7 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 internal val LocalFlintModel = staticCompositionLocalOf<FlintModel> { error("Flint model unavailable") }
@@ -107,6 +109,11 @@ internal fun FlintApp(model: FlintModel, setDrawerEdge: (Boolean) -> Unit) {
         }
     }
     val activity = LocalContext.current as? FlintActivity
+    val launcherIcon = LauncherIcon.forAccent(state.swatches, state.theme == ThemeMode.System && state.systemLauncherIcon)
+    LaunchedEffect(activity, launcherIcon) {
+        val context = activity?.applicationContext ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) { syncLauncherIcon(context, launcherIcon) }
+    }
     LaunchedEffect(activity, state.user?.id) {
         if (state.user != null) activity?.offerIncomingCallAlerts()
     }

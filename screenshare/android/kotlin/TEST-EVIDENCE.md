@@ -121,3 +121,7 @@ Android launcher accents and system theming on base `185e9f7`.
   "limitations": ["The local framework could not link remoteMessaging. The focused resource check omitted that service from a temporary manifest. Earlier standalone compilation attempts lacked WebRTC and Java sources, included in the successful run.", "Local test scripts are temporary. CI, full APK build and on-device launcher checks were not run."]
 }
 ```
+
+## Release note
+
+PR #399 Android themed launcher icon changes are included in this main revision and are being published in the next Android artifact.

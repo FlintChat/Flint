@@ -8,12 +8,18 @@ class LauncherIconTest {
     @Test fun swatchesAndSystemModeChooseTheExpectedAlias() {
         val swatches = listOf(LauncherIcon.Blue, LauncherIcon.Periwinkle, LauncherIcon.Purple,
             LauncherIcon.Teal, LauncherIcon.Orange)
-        swatches.forEachIndexed { index, icon ->
-            assertEquals(icon, LauncherIcon.forAccent(index, false))
-            assertEquals(LauncherIcon.System, LauncherIcon.forAccent(index, true))
+        val darkSwatches = listOf(LauncherIcon.DarkBlue, LauncherIcon.DarkPeriwinkle,
+            LauncherIcon.DarkPurple, LauncherIcon.DarkTeal, LauncherIcon.DarkOrange)
+        for (dark in listOf(false, true)) {
+            val system = if (dark) LauncherIcon.DarkSystem else LauncherIcon.System
+            val expected = if (dark) darkSwatches else swatches
+            expected.forEachIndexed { index, icon ->
+                assertEquals(icon, LauncherIcon.forAccent(index, false, dark))
+                assertEquals(system, LauncherIcon.forAccent(index, true, dark))
+            }
+            assertEquals(system, LauncherIcon.forAccent(-1, false, dark))
+            assertEquals(system, LauncherIcon.forAccent(expected.size, false, dark))
         }
-        assertEquals(LauncherIcon.System, LauncherIcon.forAccent(-1, false))
-        assertEquals(LauncherIcon.System, LauncherIcon.forAccent(swatches.size, false))
     }
 
     @Test fun switchingAndRecoveryLeaveOneEntryWithoutDisablingTheLastLauncher() {

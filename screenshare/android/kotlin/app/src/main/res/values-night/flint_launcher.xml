@@ -1,5 +1,5 @@
 <resources>
-    <color name="flint_launcher_background">#121417</color>
-    <color name="flint_launcher">#98C1FF</color>
-    <color name="flint_launcher_blue">#6299E8</color>
+    <color name="flint_launcher_background">@color/flint_launcher_dark_background</color>
+    <color name="flint_launcher">@color/flint_launcher_dark</color>
+    <color name="flint_launcher_blue">@color/flint_launcher_dark_blue</color>
 </resources>

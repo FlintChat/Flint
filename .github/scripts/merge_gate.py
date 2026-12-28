@@ -56,8 +56,7 @@ def changed_files() -> list[str]:
 
 
 def workflow_runs() -> list[dict[str, Any]]:
-    query = urlencode({"head_sha": HEAD_SHA, "per_page": "100"})
-    data = api(f"/repos/{REPOSITORY}/actions/runs?{query}")
+    data = api(f"/repos/{REPOSITORY}/actions/runs?per_page=100")
     runs = data.get("workflow_runs") or []
     return [
         run

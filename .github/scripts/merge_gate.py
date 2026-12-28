@@ -64,8 +64,6 @@ def workflow_runs() -> list[dict[str, Any]]:
         for run in runs
         if run.get("head_sha") == HEAD_SHA
         and run.get("event") == "pull_request"
-        and (run.get("head_repository") or {}).get("full_name") == REPOSITORY
-        and (run.get("repository") or {}).get("full_name") == REPOSITORY
     ]
 
 

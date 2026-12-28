@@ -67,26 +67,7 @@ separate release process.
 
 ## Server Android signed release
 
-The private pipeline is the production writer. After an Android push to main,
-`server-android-release.yml` checks the public feed without signing credentials.
-It waits up to one hour for an APK containing the expected client fingerprint.
-The fingerprint covers the paths and bytes of `app/src/main` and the app Gradle
-build script. It identifies client inputs, not a Git commit or a signing identity.
-The verifier independently checks the pinned signing certificate, package,
-version, ABI, SDK, both manifests and APK bytes. A missing fingerprint or stale
-build cannot pass. A timeout requires checking the private release run and its
-production ledger. Re-run the readback after the private publisher completes.
-
-### Legacy operator workflow
-
-Use the manual `legacy_publish` input on main only if the release owner has
-confirmed that the private writer is inactive and the original root-owned
-feed layout has been restored. Do not change directory ownership to force
-the legacy publisher through a trust check. The installed receiver requires
-canonical root-owned directories without group or world write access. An
-`Untrusted feed directory` exception at `trusted(feed)` occurs before activation.
-
-The manual job builds the Kotlin ARM64 release inside the pinned
+`server-android-release.yml` builds the Kotlin ARM64 release inside the pinned
 `ghcr.io/cirruslabs/android-sdk:35` image on technolutions, selects a version
 above the live Android feed, signs with the server-only keystore, verifies the
 certificate digest, and sends the exact bundle through the forced

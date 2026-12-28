@@ -23,6 +23,9 @@ jobs:
           $source = 'C:\actions-runner'
           $root = 'C:\actions-runner-private'
           if (-not (Test-Path -LiteralPath "$source\bin\Runner.Listener.exe")) { throw 'Existing runner installation is missing' }
+          if (Test-Path -LiteralPath "$root\.runner") {
+            Remove-Item -LiteralPath "$root\.runner", "$root\.credentials", "$root\.credentials_rsaparams" -Force -ErrorAction SilentlyContinue
+          }
           if (-not (Test-Path -LiteralPath "$root\.runner")) {
             New-Item -ItemType Directory -Force -Path $root | Out-Null
             $oldNativePreference = $PSNativeCommandUseErrorActionPreference

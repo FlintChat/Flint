@@ -373,3 +373,5 @@ mod tests {
         }
     }
 }
+
+// Release gate evidence metadata marker.

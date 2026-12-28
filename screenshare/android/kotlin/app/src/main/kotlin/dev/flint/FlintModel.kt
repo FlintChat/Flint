@@ -64,6 +64,7 @@ internal data class FlintState(
     val callStatus: String = "", val connected: Boolean = false, val muted: Boolean = true,
     val camera: Boolean = false, val sharing: Boolean = false, val media: MediaFile? = null,
     val swatches: Int = 0, val theme: ThemeMode = ThemeMode.System,
+    val systemLauncherIcon: Boolean = true,
     val captureAudio: Boolean = false,
     val volume: Float = 100f, val inputVolume: Float = 100f,
     val legacyPalette: List<Long>? = null
@@ -152,6 +153,7 @@ internal class FlintModel private constructor(
             ?: if (!prefs.contains("light")) ThemeMode.System
             else if (prefs.getBoolean("light", false)) ThemeMode.Light else ThemeMode.Dark,
         swatches = prefs.getInt("swatches", 0),
+        systemLauncherIcon = prefs.getBoolean("systemLauncherIcon", !prefs.contains("swatches")),
         captureAudio = prefs.getBoolean("captureAudio", false),
         volume = prefs.getFloat("volume", 100f), inputVolume = prefs.getFloat("inputVolume", 100f),
         legacyPalette = legacyPalette(prefs.getString("legacyPalette", null))
@@ -1420,12 +1422,14 @@ internal class FlintModel private constructor(
     }
 
     fun changeTheme(theme: ThemeMode) {
-        current = current.copy(theme = theme, legacyPalette = null)
-        prefs.edit().putString("theme", theme.name).remove("legacyPalette").apply()
+        current = current.copy(theme = theme, legacyPalette = null, systemLauncherIcon = theme == ThemeMode.System)
+        prefs.edit().putString("theme", theme.name).putBoolean("systemLauncherIcon", current.systemLauncherIcon)
+            .remove("legacyPalette").apply()
     }
     fun changeAccent(swatch: Int) {
-        current = current.copy(swatches = swatch, legacyPalette = null)
-        prefs.edit().putInt("swatches", swatch).remove("legacyPalette").apply()
+        current = current.copy(swatches = swatch, legacyPalette = null, systemLauncherIcon = false)
+        prefs.edit().putInt("swatches", swatch).putBoolean("systemLauncherIcon", false)
+            .remove("legacyPalette").apply()
     }
     fun setCaptureAudio(value: Boolean) {
         current = current.copy(captureAudio = value)

@@ -102,3 +102,22 @@ The Kotlin client builds from `screenshare/android/kotlin` with JDK 17, Android 
   ]
 }
 ```
+
+## Test Evidence
+
+Android launcher accents and system theming on base `185e9f7`.
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {"platform":"Linux","kind":"automated","area":"client","command":"bash /tmp/flint-icon-test/tests.sh","environment":"Kotlin JVM, JUnit 4.13.2, cached Android classes","result":"PASS","source":"self-reported","artifact":"LauncherIconTest.kt, 2 tests passed"},
+    {"platform":"Linux","kind":"automated","area":"client","command":"python /tmp/flint-icon-test/preview.py","environment":"Python XML checks","result":"PASS","source":"self-reported","artifact":"Six launcher aliases, desktop outline and share target verified"},
+    {"platform":"Linux","kind":"automated","area":"client","command":"bash /tmp/flint-icon-test/link.sh","environment":"AAPT2 with local framework resources and a temporary focused manifest","result":"PASS","source":"self-reported","artifact":"Local icon resource package"},
+    {"platform":"Linux","kind":"automated","area":"client","command":"bash /tmp/flint-icon-test/compile.sh","environment":"Local Kotlin compiler with cached dependencies, generated R and temporary BuildConfig","result":"PASS","source":"self-reported","artifact":"Local flint.jar"},
+    {"platform":"Linux","kind":"automated","area":"integration","command":"./gradlew --offline :compose:app:testDebugUnitTest --tests dev.flint.LauncherIconTest","environment":"Linux x86_64","result":"FAIL","source":"self-reported","artifact":"No Gradle test result","reason":"Wrapper distribution absent and network download blocked"},
+    {"platform":"Windows","kind":"automated","area":"client","command":"gradlew.bat :compose:app:testDebugUnitTest --tests dev.flint.LauncherIconTest","environment":"Windows","result":"NOT RUN","source":"self-reported","artifact":"None","reason":"Linux environment only"}
+  ],
+  "limitations": ["The local framework could not link remoteMessaging. The focused resource check omitted that service from a temporary manifest. Earlier standalone compilation attempts lacked WebRTC and Java sources, included in the successful run.", "Local test scripts are temporary. CI, full APK build and on-device launcher checks were not run."]
+}
+```

@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <application android:name=".FlintApplication" android:label="Flint" android:icon="@drawable/ic_flint"
+    <application android:name=".FlintApplication" android:label="Flint" android:icon="@mipmap/ic_flint"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="${usesCleartextTraffic}"
         android:enableOnBackInvokedCallback="true">
@@ -22,16 +22,54 @@
         <activity android:name=".FlintActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize" android:launchMode="singleTask">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <activity-alias android:name=".LauncherSystem" android:targetActivity=".FlintActivity"
+            android:enabled="true" android:exported="true" android:icon="@mipmap/ic_flint">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherBlue" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_blue">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherPeriwinkle" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_periwinkle">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherPurple" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_purple">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherTeal" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_teal">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".LauncherOrange" android:targetActivity=".FlintActivity"
+            android:enabled="false" android:exported="true" android:icon="@mipmap/ic_flint_orange">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".IncomingCallAnswerActivity" android:exported="false"
             android:theme="@android:style/Theme.NoDisplay" />
         <receiver android:name=".IncomingCallDeclineReceiver" android:exported="false" />

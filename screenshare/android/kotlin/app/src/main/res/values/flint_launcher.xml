@@ -1,0 +1,11 @@
+<resources>
+    <!-- Desktop 64-unit mark centered on Android's 108-unit adaptive icon canvas. -->
+    <string name="flint_launcher_path" translatable="false">M60,27 L74,42 L78,61 L61,79 L40,81 L30,68 L37,51 Z</string>
+    <color name="flint_launcher_background">#F5F6F8</color>
+    <color name="flint_launcher">#356FC5</color>
+    <color name="flint_launcher_blue">#3066B8</color>
+    <color name="flint_launcher_periwinkle">#698AE4</color>
+    <color name="flint_launcher_purple">#A87AD8</color>
+    <color name="flint_launcher_teal">#4FAC9D</color>
+    <color name="flint_launcher_orange">#D18A60</color>
+</resources>

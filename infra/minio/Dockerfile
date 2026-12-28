@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478 AS bootstrap-tools
+FROM busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c AS bootstrap-tools
 RUN mkdir /seed && touch /seed/.orbitchat-volume
 
 FROM cgr.dev/chainguard/minio@sha256:a983f12acfd924339915814eac52147034055aaf58d3f1374f1f51dd4a1bc8e9 AS storage

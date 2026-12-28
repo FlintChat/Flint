@@ -129,3 +129,5 @@ PR #399 Android themed launcher icon changes are included in this main revision 
 Release source reference: merged PR #399.
 
 Release evidence format validated in PR description.
+
+Release evidence area classification: Android client.

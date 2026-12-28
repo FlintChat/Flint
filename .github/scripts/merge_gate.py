@@ -88,13 +88,16 @@ def check(required: list[str]) -> dict[str, str]:
         names = CHECK_NAMES.get(workflow, [])
         candidates = [run for run in runs if run.get("name") in names]
         if not candidates:
-            result[workflow] = "missing"
+            result[workflow] = "pending/missing"
             continue
-        states = [
-            "success" if run.get("status") == "completed" and run.get("conclusion") == "success"
-            else f"{run.get('status')}/{run.get('conclusion')}"
-            for run in candidates
-        ]
+        states = []
+        for run in candidates:
+            if run.get("status") == "completed" and run.get("conclusion") == "success":
+                states.append("success")
+            elif run.get("status") == "completed" and run.get("conclusion") in {"failure", "cancelled"}:
+                states.append(f"failure/{run.get('conclusion')}")
+            else:
+                states.append(f"pending/{run.get('status')}/{run.get('conclusion')}")
         result[workflow] = "success" if all(state == "success" for state in states) else ",".join(states)
     return result
 
@@ -111,7 +114,7 @@ def main() -> int:
         print(json.dumps(states, sort_keys=True), flush=True)
         if all(value == "success" for value in states.values()):
             return 0
-        if any(value.endswith("/failure") or value.endswith("/cancelled") for value in states.values()):
+        if any(value.startswith("failure/") for value in states.values()):
             print("Required workflow failed: " + json.dumps(states, sort_keys=True), file=sys.stderr)
             return 1
         if time.monotonic() >= deadline:

@@ -100,8 +100,13 @@ function Assert-ComposeApk([string]$Apk,[string]$Aapt) {
     } finally {$archive.Dispose()}
 }
 function Build-ComposeApk([string]$Root,[string]$Version,[int]$Code,$Tools,[string]$Aligned) {
-    Invoke-ReleaseTool $Tools.Gradle @('-p',"$Root/kotlin",':app:assembleRelease','--offline','--no-daemon','--build-cache',
-        "-PflintVersionName=$Version","-PflintVersionCode=$Code")
+    $gradleArgs = @('-p',"$Root/kotlin",':app:assembleRelease','--no-daemon','--build-cache',"-PflintVersionName=$Version","-PflintVersionCode=$Code")
+    try {
+        Invoke-ReleaseTool $Tools.Gradle ($gradleArgs + @('--offline'))
+    } catch {
+        Write-Warning 'Offline Android dependency cache is incomplete; retrying the same pinned build online'
+        Invoke-ReleaseTool $Tools.Gradle $gradleArgs
+    }
     $unsigned="$Root/kotlin/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk"
     Assert-ComposeApk $unsigned $Tools.Aapt
     Invoke-ReleaseTool $Tools.Zipalign @('-P','16','4',$unsigned,$Aligned)

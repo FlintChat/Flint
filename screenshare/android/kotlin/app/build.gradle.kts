@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,6 +14,18 @@ val localStack = providers.gradleProperty("flintLocalStack").orNull == "true"
 val localApi = providers.gradleProperty("flintLocalApi").orNull ?: "http://10.0.2.2:8000/api/v1/"
 val localMedia = providers.gradleProperty("flintLocalMedia").orNull ?: "ws://10.0.2.2:7880"
 val localStorage = providers.gradleProperty("flintLocalStorage").orNull ?: "http://10.0.2.2:9000"
+// The private signer can build from a source archive without .git. Include the
+// client inputs in the signed APK so the public readback can detect a stale build.
+val clientSources = file("src/main")
+val clientDigest = MessageDigest.getInstance("SHA-256")
+val inputsForRelease = fileTree(clientSources).files + buildFile
+for (input in inputsForRelease.sortedBy { it.relativeTo(projectDir).invariantSeparatorsPath }) {
+    clientDigest.update(input.relativeTo(projectDir).invariantSeparatorsPath.toByteArray())
+    clientDigest.update(0.toByte())
+    clientDigest.update(MessageDigest.getInstance("SHA-256").digest(input.readBytes()))
+}
+val clientHash = clientDigest.digest().joinToString("") { "%02x".format(it) }
+
 android {
     namespace = "dev.flint"
     compileSdk = 35
@@ -40,6 +54,7 @@ android {
             }
         }
         release {
+            resValue("string", "flint_client_sha256", clientHash)
             buildConfigField("String", "API_BASE_URL", "\"https://ghostdrive.zapto.org/api/v1/\"")
             buildConfigField("String", "MEDIA_ORIGIN", "\"wss://ghostdrive.zapto.org:9447\"")
             buildConfigField("String", "STORAGE_ORIGIN", "\"https://ghostdrive.zapto.org:9443\"")

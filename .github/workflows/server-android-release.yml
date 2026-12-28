@@ -10,31 +10,48 @@ on:
       - "screenshare/android/scripts/transfer-update.py"
   workflow_dispatch:
     inputs:
-      sha:
-        description: Full main commit SHA to release
-        required: false
-        type: string
+      legacy_publish:
+        description: Use the legacy server only after the owner has confirmed exclusive feed ownership
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-
-concurrency:
-  group: flint-android-signed-release
-  cancel-in-progress: false
 
 env:
   FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
   FLINT_SERVER_REF: main
 
 jobs:
+  # Production is owned by the private release pipeline. A second writer can
+  # reserve the same version and cannot safely take ownership of its feed.
+  verify:
+    name: Verify published Android client and signature
+    if: github.ref == 'refs/heads/main' && !inputs.legacy_publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    concurrency:
+      group: flint-android-readback
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s .github/scripts -p test_verify_android_feed.py
+      - run: python3 .github/scripts/verify_android_feed.py
+
   release:
     name: Build, sign, and publish Android on technolutions
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.legacy_publish
+    concurrency:
+      group: flint-android-signed-release
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
       - name: Build and sign on technolutions
@@ -43,9 +60,9 @@ jobs:
           FLINT_SERVER_USER: ${{ vars.FLINT_SERVER_USER }}
           FLINT_SERVER_SSH_KEY: ${{ secrets.FLINT_SERVER_SSH_KEY }}
           FLINT_SERVER_KNOWN_HOSTS: ${{ secrets.FLINT_SERVER_KNOWN_HOSTS }}
-          FLINT_TARGET_SHA: ${{ inputs.sha || github.sha }}
+          FLINT_TARGET_SHA: ${{ github.sha }}
           FLINT_PUBLISH_HOST: ghostdrive.zapto.org
-          FLINT_RELEASE_SHA: ${{ inputs.sha || github.sha }}
+          FLINT_RELEASE_SHA: ${{ github.sha }}
           FLINT_ANDROID_SSH_KEY: ${{ secrets.FLINT_ANDROID_PUBLISH_SSH_KEY }}
           FLINT_PUBLISH_KNOWN_HOSTS: ${{ secrets.FLINT_PUBLISH_KNOWN_HOSTS }}
         shell: bash

@@ -1,1 +1,2 @@
-Temporary merge-gate verification marker. This branch will be closed after the required check is verified.
+Temporary merge-gate verification marker.
+Updated after evidence-format validation.

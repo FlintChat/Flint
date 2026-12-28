@@ -28,7 +28,7 @@ env:
 
 jobs:
   release:
-    name: Build, sign, and publish Android on technolutions
+    name: Build, sign, and publish Android on release server
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -37,7 +37,7 @@ jobs:
           ref: ${{ inputs.sha || github.sha }}
           fetch-depth: 1
           persist-credentials: false
-      - name: Build and sign on technolutions
+      - name: Build and sign on release server
         env:
           FLINT_SERVER_HOST: ${{ vars.FLINT_SERVER_HOST }}
           FLINT_SERVER_USER: ${{ vars.FLINT_SERVER_USER }}
@@ -69,3 +69,4 @@ jobs:
           mkdir -p "$RUNNER_TEMP/android-bundle"
           scp "${opts[@]}" -r "$remote:/home/scr/flint-android-release-$sha/bundle/." "$RUNNER_TEMP/android-bundle/"
           python screenshare/android/scripts/transfer-update.py send "$RUNNER_TEMP/android-bundle"
+# PR evidence event marker

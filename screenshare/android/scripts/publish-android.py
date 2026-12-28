@@ -8,6 +8,7 @@ import ctypes
 import hashlib
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import shutil
@@ -16,6 +17,27 @@ import uuid
 
 MANIFEST = "mobile-update-manifest.json"
 STATE_PATH = Path("/var/lib/flint-publisher/android-release-state.json")
+
+
+def repair_legacy_feed_ownership(path):
+    """Promote the known legacy flintprod-owned feed directories once.
+
+    The publisher still requires root-owned directories after this migration.
+    Only an exact legacy owner, safe mode, root-owned parent, and root runtime
+    qualify. Any other state fails closed in trusted().
+    """
+    path = Path(path)
+    if os.geteuid() != 0 or not path.is_dir() or path.resolve() != path:
+        return
+    try:
+        legacy_uid = pwd.getpwnam("flintprod").pw_uid
+    except KeyError:
+        return
+    info = path.stat()
+    parent = path.parent.stat()
+    if ((info.st_uid, info.st_mode & 0o022) == (legacy_uid, 0)
+            and parent.st_uid == 0 and not parent.st_mode & 0o022):
+        os.chown(path, 0, info.st_gid)
 
 
 def digest(path):
@@ -228,6 +250,8 @@ def main():
     if policy["feedDirectory"] != "/var/www/html/orbitchat-native/android" or policy["origin"] != "https://ghostdrive.zapto.org/native/":
         raise ValueError("Existing Android feed contract required")
     feed = Path(policy["feedDirectory"])
+    repair_legacy_feed_ownership(feed)
+    repair_legacy_feed_ownership(feed / "releases")
     trusted(feed)
     trusted(feed / "releases")
     if args.mode == "Inspect":

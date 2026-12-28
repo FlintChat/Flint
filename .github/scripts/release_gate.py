@@ -61,7 +61,7 @@ def classify_paths(paths: Iterable[str]) -> dict[str, Any]:
         or path.startswith("compose")
         for path in paths
     )
-    code = desktop or android or backend or any(
+    code = desktop or android or any(
         path.startswith((".github/codeql/", "gradle/"))
         or path in {".github/workflows/codeql.yml", "gradle.properties"}
         or path.endswith(".gradle")

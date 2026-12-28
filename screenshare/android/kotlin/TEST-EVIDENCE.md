@@ -149,3 +149,5 @@ Dark launcher backgrounds following #399, based on `e1303f2`.
   "limitations": ["The local APK inspection script is temporary. Device-specific launcher caching, icon packs and rendering have not been tested on the reporting phone. No production build or publication."]
 }
 ```
+
+Release request: publish current Android main after merged launcher update PR #405.

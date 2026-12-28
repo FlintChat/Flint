@@ -23,8 +23,12 @@ jobs:
           $source = 'C:\actions-runner'
           $root = 'C:\actions-runner-private'
           if (-not (Test-Path -LiteralPath "$source\bin\Runner.Listener.exe")) { throw 'Existing runner installation is missing' }
-          if (Test-Path -LiteralPath "$root\.runner") {
-            Remove-Item -LiteralPath "$root\.runner", "$root\.credentials", "$root\.credentials_rsaparams" -Force -ErrorAction SilentlyContinue
+          foreach ($configFile in @('.runner','.credentials','.credentials_rsaparams')) {
+            $configPath = Join-Path $root $configFile
+            if (Test-Path -LiteralPath $configPath) {
+              attrib.exe -R -H -S $configPath 2>$null | Out-Null
+              cmd.exe /d /c "del /f /q `"$configPath`"" | Out-Null
+            }
           }
           if (-not (Test-Path -LiteralPath "$root\.runner")) {
             New-Item -ItemType Directory -Force -Path $root | Out-Null

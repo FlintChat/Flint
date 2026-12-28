@@ -125,3 +125,5 @@ Android launcher accents and system theming on base `185e9f7`.
 ## Release note
 
 PR #399 Android themed launcher icon changes are included in this main revision and are being published in the next Android artifact.
+
+Release source reference: merged PR #399.

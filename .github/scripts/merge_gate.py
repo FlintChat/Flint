@@ -17,10 +17,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from release_gate import classify_paths, required_workflows
 
-REPOSITORY = os.environ["GITHUB_REPOSITORY"]
-TOKEN = os.environ["GITHUB_TOKEN"]
-HEAD_SHA = os.environ["GITHUB_SHA"]
-EVENT_PATH = Path(os.environ["GITHUB_EVENT_PATH"])
+REPOSITORY = os.environ["GITHUB_REPOSITORY"]`nTOKEN = os.environ["GITHUB_TOKEN"]`nEVENT_PATH = Path(os.environ["GITHUB_EVENT_PATH"])`nEVENT = json.loads(EVENT_PATH.read_text(encoding="utf-8"))`nHEAD_SHA = (((EVENT.get("pull_request") or {}).get("head") or {}).get("sha") or os.environ["GITHUB_SHA"])
 
 
 def api(path: str) -> dict[str, Any]:

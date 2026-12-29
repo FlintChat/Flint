@@ -36,3 +36,17 @@ Coverage is never synthesized. A missing producer workflow or missing report lea
 - [SonarQube Cloud coverage overview](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/test-coverage/overview)
 - [JavaScript and TypeScript coverage](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/test-coverage/javascript-typescript-test-coverage)
 - [CFamily coverage parameters](https://docs.sonarsource.com/sonarqube-server/analyzing-source-code/test-coverage/test-coverage-parameters)
+
+## Verified run for PR #430
+
+Verified against commit `ea6fb581434293e3130f6ef9d2ce1aaa9864ce47`.
+
+| Language/component | Source files in Sonar scope | Coverage artifact | Measured coverage | Tests |
+|---|---:|---|---|---:|
+| Python backend | 99 Cobertura classes | `backend-verification-52617692865-1` | 95.58% line, 88.10% branch | 545 |
+| Rust | 91 LCOV source records | `sonar-coverage-screenshare-52617692908-1` | 62.64% line, branch data unavailable in LCOV | 141+ in instrumented screenshare library run, one FFmpeg test skipped only for instrumentation |
+| Kotlin / Java JVM | 60 classes per JaCoCo report | `sonar-coverage-android-52617692828-1` | Debug JaCoCo 24.5% line, 22.5% branch; release 24.6% line, 22.6% branch | 374 local JVM tests, CI variants passed |
+| C++ | 1 native boundary source in compile database | `sonar-coverage-screenshare-52617692908-1` | Report generated with `llvm-cov show`; PR metric unavailable because the C++ file is unchanged | native file-drop test passed |
+| JavaScript / TypeScript | No application source or package manifest | none | unavailable | none |
+
+SonarQube MCP readback for PR #430 reports 1,271 new-code ncloc, 1,498 lines, 55.4% aggregate coverage, 58.2% line coverage, 38.2% branch coverage, zero bugs, zero vulnerabilities, zero code smells, and Quality Gate `OK`. The PR component view is a new-code view and does not expose a per-language percentage for unchanged files.

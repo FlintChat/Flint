@@ -7,6 +7,6 @@ COPY --from=bootstrap-tools /bin/busybox /usr/local/bin/busybox
 # Docker initializes new named volumes from this directory. Existing data keeps its ownership.
 COPY --from=bootstrap-tools --chown=65532:65532 /seed/ /data/
 
-FROM cgr.dev/chainguard/minio-client@sha256:58b0008d2ad5b459cd384453030c8348b4002f592c3f85bb32e71f5e20b6538d AS bootstrap
+FROM cgr.dev/chainguard/minio-client@sha256:31060ebf52ac41f863f5f0ea4797dd8c6e29521b074f174b29ca98aaf2852278 AS bootstrap
 COPY --from=bootstrap-tools /bin/busybox /usr/local/bin/busybox
 ENV MC_CONFIG_DIR=/tmp/.mc

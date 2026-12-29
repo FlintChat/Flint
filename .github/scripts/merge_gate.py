@@ -90,8 +90,20 @@ def check(required: list[str]) -> dict[str, str]:
         if not candidates:
             result[workflow] = "pending/missing"
             continue
-        states = []
+        # A check name can have multiple attempts for the same commit.  Use
+        # only the newest check run for each name so a superseded failure does
+        # not keep the gate red after a later attempt succeeds.  A current
+        # failure or pending attempt still fails closed.
+        latest_by_name: dict[str, dict[str, Any]] = {}
         for run in candidates:
+            name = run.get("name")
+            if not name:
+                continue
+            previous = latest_by_name.get(name)
+            if previous is None or run.get("id", 0) > previous.get("id", 0):
+                latest_by_name[name] = run
+        states = []
+        for run in latest_by_name.values():
             if run.get("status") == "completed" and run.get("conclusion") in {"success", "skipped"}:
                 states.append("success")
             elif run.get("status") == "completed" and run.get("conclusion") in {"failure", "cancelled"}:

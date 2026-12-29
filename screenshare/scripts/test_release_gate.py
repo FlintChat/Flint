@@ -92,6 +92,14 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertEqual(downstream.count("ref: ${{ github.sha }}"), 5)
         self.assertEqual(downstream.count("--release-sha ${{ github.sha }}"), 1)
 
+    def test_server_auto_update_uses_trusted_updater_and_target_sha(self):
+        workflow = (ROOT / ".github/workflows/server-auto-update.yml").read_text()
+        self.assertIn("ref: ${{ github.sha }}", workflow)
+        self.assertIn("path: trusted", workflow)
+        self.assertIn("trusted/deploy/flint-server-update.sh", workflow)
+        self.assertIn("FLINT_TARGET_SHA", workflow)
+        self.assertIn("--sha \"$sha\"", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

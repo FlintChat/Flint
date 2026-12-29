@@ -1,7 +1,7 @@
 ## Summary
 
 ```text
-manual dispatch on socir9/Flint main
+manual dispatch on FlintChat/Flint main
   check exact ref and runner name before checkout
   prepare a private copy of the CodeQL 2.27.7 Rust query pack
   verify the type inference library and 38 unchanged query sources
@@ -9,7 +9,7 @@ manual dispatch on socir9/Flint main
   validate outputs and report aggregate counts in Actions
 ```
 
-[Run 50472942122](https://github.com/socir9/Flint/actions/runs/50472942122) stopped after 12 of 38 queries. Type inference produced 1,058,618,233 intermediate rows for one operation in iteration 67. The trial factors the call site and candidate type out of the numbered path table, preserving the candidate check at each use. The patch targets [CodeQL's shared type inference library](https://github.com/github/codeql/blob/ddc0325ff08acb437bfaf503904ab96360fb169a/shared/typeinference/codeql/typeinference/internal/TypeInference.qll).
+[Run 50472942122](https://github.com/FlintChat/Flint/actions/runs/50472942122) stopped after 12 of 38 queries. Type inference produced 1,058,618,233 intermediate rows for one operation in iteration 67. The trial factors the call site and candidate type out of the numbered path table, preserving the candidate check at each use. The patch targets [CodeQL's shared type inference library](https://github.com/github/codeql/blob/ddc0325ff08acb437bfaf503904ab96360fb169a/shared/typeinference/codeql/typeinference/internal/TypeInference.qll).
 
 ## Evidence
 

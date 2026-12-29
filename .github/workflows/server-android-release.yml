@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
+  FLINT_SERVER_REPO: https://github.com/FlintChat/Flint.git
   FLINT_SERVER_REF: main
 
 jobs:

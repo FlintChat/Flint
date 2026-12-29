@@ -142,6 +142,7 @@ jobs:
           mkdir -p .sonar
           api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
           auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+          deadline=$((SECONDS + 2100))
           run_id=''
           run_status=''
           run_conclusion=''
@@ -226,11 +227,15 @@ jobs:
             local run_conclusion=''
             local runs
             for _ in $(seq 1 6); do
-              runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-                "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"
+              if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+                "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
+                echo "${workflow_name} API lookup failed. Coverage will be unavailable."
+                return 0
+              fi
               run_id="$(jq -r --arg name "$workflow_name" \
                 '.workflow_runs | map(select(.name == $name)) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
               if [ -n "${run_id}" ]; then break; fi
+              if (( SECONDS >= deadline )); then return 0; fi
               sleep 10
             done
             if [ -z "${run_id}" ]; then
@@ -239,10 +244,14 @@ jobs:
             fi
             for _ in $(seq 1 120); do
               local run
-              run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"
+              if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
+                echo "${workflow_name} status lookup failed. Coverage will be unavailable."
+                return 0
+              fi
               run_status="$(jq -r '.status' <<<"${run}")"
               run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
               if [ "${run_status}" = completed ]; then break; fi
+              if (( SECONDS >= deadline )); then return 0; fi
               sleep 15
             done
             if [ "${run_status}" != completed ] || [ "${run_conclusion}" != success ]; then
@@ -250,8 +259,11 @@ jobs:
               return 0
             fi
             local artifacts artifact_name
-            artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-              "${api}/actions/runs/${run_id}/artifacts?per_page=100")"
+            if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
+              echo "${workflow_name} artifact lookup failed. Coverage will be unavailable."
+              return 0
+            fi
             artifact_name="$(jq -r --arg prefix "$artifact_prefix" \
               '.artifacts | map(select(.expired == false and (.name | startswith($prefix)))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
             if [ -z "${artifact_name}" ]; then
@@ -268,6 +280,7 @@ jobs:
       - name: Download Android coverage artifact
         if: steps.language-coverage.outputs.android_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
         with:
           name: ${{ steps.language-coverage.outputs.android_artifact_name }}
           run-id: ${{ steps.language-coverage.outputs.android_run_id }}
@@ -277,6 +290,7 @@ jobs:
       - name: Download ScreenShare coverage artifact
         if: steps.language-coverage.outputs.screenshare_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
         with:
           name: ${{ steps.language-coverage.outputs.screenshare_artifact_name }}
           run-id: ${{ steps.language-coverage.outputs.screenshare_run_id }}
@@ -348,7 +362,7 @@ jobs:
             changed_cpp=true
           else
             changed_files="$(git diff --name-only "${BASE_SHA}" "${ANALYSIS_SHA}")"
-            if grep -Eq '(^|/)\w+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
+            if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
               changed_cpp=true
             fi
           fi

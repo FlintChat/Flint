@@ -5,15 +5,15 @@ Status snapshot: 2026-12-15 14:30 UTC.
 
 Pull requests:
 
-- [#286](https://github.com/socir9/Flint/pull/286) - Critical ZIP security fix (`fix/zip-advisory-309`).
-- [#287](https://github.com/socir9/Flint/pull/287) - Dependabot infrastructure (`chore/dependabot-infrastructure`).
-- [#288](https://github.com/socir9/Flint/pull/288) - CodeQL performance and coverage (`perf/codeql-rust-tiered`).
+- [#286](https://github.com/FlintChat/Flint/pull/286) - Critical ZIP security fix (`fix/zip-advisory-309`).
+- [#287](https://github.com/FlintChat/Flint/pull/287) - Dependabot infrastructure (`chore/dependabot-infrastructure`).
+- [#288](https://github.com/FlintChat/Flint/pull/288) - CodeQL performance and coverage (`perf/codeql-rust-tiered`).
 
 Commits:
 
-- [`8cb6711a`](https://github.com/socir9/Flint/commit/8cb6711abd7d1355878399de9dc7e434c9d8243b) - ZIP fix.
-- [`2fc453bd`](https://github.com/socir9/Flint/commit/2fc453bd0645c7f8a47647192ba0ff591a1d627c) - Dependabot config.
-- [`b9cdd899`](https://github.com/socir9/Flint/commit/b9cdd89999fd1e652e2c0cbdd10245fe064eb696) - CodeQL tiers.
+- [`8cb6711a`](https://github.com/FlintChat/Flint/commit/8cb6711abd7d1355878399de9dc7e434c9d8243b) - ZIP fix.
+- [`2fc453bd`](https://github.com/FlintChat/Flint/commit/2fc453bd0645c7f8a47647192ba0ff591a1d627c) - Dependabot config.
+- [`b9cdd899`](https://github.com/FlintChat/Flint/commit/b9cdd89999fd1e652e2c0cbdd10245fe064eb696) - CodeQL tiers.
 
 ## Security
 

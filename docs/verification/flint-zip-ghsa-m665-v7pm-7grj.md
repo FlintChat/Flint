@@ -1,6 +1,6 @@
 ## Summary
 
-Fix [Dependabot alert #309](https://github.com/socir9/Flint/security/dependabot/309): `zip` was pinned at 8.6.0 in `update-core` and `release-tool`, vulnerable to [GHSA-m665-v7pm-7grj](https://github.com/advisories/GHSA-m665-v7pm-7grj) / CVE-2026-115905 (`<= 9.0.4`, patched in 9.0.5).
+Fix [Dependabot alert #309](https://github.com/FlintChat/Flint/security/dependabot/309): `zip` was pinned at 8.6.0 in `update-core` and `release-tool`, vulnerable to [GHSA-m665-v7pm-7grj](https://github.com/advisories/GHSA-m665-v7pm-7grj) / CVE-2026-115905 (`<= 9.0.4`, patched in 9.0.5).
 
 - Upgraded both manifests to `zip = "=9.9.0"` (latest stable, MSRV 1.89; project MSRV is 1.92) and refreshed `screenshare/Cargo.lock`.
 - Adapted `archive.rs` to the 9.x API: `ZipEntry::name` now returns `Result<Cow<str>>`.

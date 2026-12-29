@@ -11,7 +11,7 @@ These limits bound how long each scan can occupy the shared runner. Both retain 
 
 ## Evidence
 
-[PR #313](https://github.com/socir9/Flint/pull/313) allowed a day for each scan. The new limits apply to future jobs. [Full run 50472942122](https://github.com/socir9/Flint/actions/runs/50472942122) started on the previous workflow. The earlier eight-hour trial ended at 12/38 queries, so full completion within twelve hours is still unproven.
+[PR #313](https://github.com/FlintChat/Flint/pull/313) allowed a day for each scan. The new limits apply to future jobs. [Full run 50472942122](https://github.com/FlintChat/Flint/actions/runs/50472942122) started on the previous workflow. The earlier eight-hour trial ended at 12/38 queries, so full completion within twelve hours is still unproven.
 
 ## Test Evidence
 

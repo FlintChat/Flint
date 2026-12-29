@@ -1,6 +1,6 @@
 ## Summary
 
-Move the Rust CodeQL jobs from GitHub-hosted runners to the dedicated self-hosted runner `technolutions-codeql-rust`, registered directly in `socir9/Flint`.
+Move the Rust CodeQL jobs from GitHub-hosted runners to the dedicated self-hosted runner `technolutions-codeql-rust`, registered directly in `FlintChat/Flint`.
 
 - Runner: KVM VM on `technolutions`, user `runner` (no sudo), 16 vCPU, 40 GiB, labels `codeql-rust,technolutions`.
 - Workflow: only `analyze-rust-weekly` and `analyze-rust-full` use `runs-on: [self-hosted, linux, x64, codeql-rust, technolutions]`; every other job stays on GitHub-hosted runners.
@@ -18,7 +18,7 @@ Residual risk: GitHub does not offer per-workflow runner restrictions for a repo
   "version": 1,
   "tests": [
     {"platform":"Windows","kind":"automated","area":"infrastructure","command":"uv run --with pyyaml python -c \"yaml.safe_load(open('.github/workflows/codeql.yml'))\"","environment":"Python 3.12, PyYAML","result":"PASS","source":"self-reported","artifact":"none","reason":"Workflow is valid YAML after the runs-on/timeout change."},
-    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"GET /repos/socir9/Flint/actions/runners","environment":"GitHub API","result":"PASS","source":"self-reported","artifact":"none","reason":"Runner id 21 technolutions-codeql-rust is online with labels self-hosted, Linux, X64, codeql-rust, technolutions; the control repository has no runners."},
+    {"platform":"Linux","kind":"automated","area":"infrastructure","command":"GET /repos/FlintChat/Flint/actions/runners","environment":"GitHub API","result":"PASS","source":"self-reported","artifact":"none","reason":"Runner id 21 technolutions-codeql-rust is online with labels self-hosted, Linux, X64, codeql-rust, technolutions; the control repository has no runners."},
     {"platform":"Linux","kind":"automated","area":"infrastructure","command":"bash isolation-test.sh inside the VM","environment":"KVM VM, Ubuntu 24.04","result":"PASS","source":"self-reported","artifact":"none","reason":"11/11 checks: no Docker socket, no host mounts or keys, runner without sudo, host SSH/Postgres blocked, GitHub egress works, 16 vCPU, KVM."},
     {"platform":"Linux","kind":"automated","area":"infrastructure","command":"workflow_dispatch rust-weekly on the self-hosted runner","environment":"GitHub Actions","result":"NOT RUN","source":"self-reported","artifact":"none","reason":"Requires this workflow on main; end-to-end validation is pending."}
   ],

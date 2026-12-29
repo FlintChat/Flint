@@ -208,6 +208,22 @@ jobs:
             exit 0
           fi
           cp "${coverage}" .sonar/backend-coverage.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path('.sonar/backend-coverage.xml')
+          tree = ET.parse(report)
+          changed = 0
+          for class_node in tree.getroot().iter('class'):
+              filename = class_node.get('filename', '')
+              if filename.startswith('src/'):
+                  class_node.set('filename', f'server/{filename}')
+                  changed += 1
+          if changed:
+              tree.write(report, encoding='utf-8', xml_declaration=True)
+          print(f'Normalized {changed} backend coverage paths for the repository root.')
+          PY
           echo 'Backend coverage imported from the matching CI artifact.'
 
       - name: Prepare scanner arguments

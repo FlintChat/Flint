@@ -10,7 +10,7 @@ Only the manually dispatched Rust inference trial changes. The path identifies t
 
 ## Evidence
 
-[Trial 50499539954](https://github.com/socir9/Flint/actions/runs/50499539954) started on the previous settings. Its JVM used a 17161 MiB maximum heap. On the existing weekly dataset, the same CodeQL CLI resolved a 20512 MiB maximum heap with the proposed split. The workflow logs the resolved settings for its actual dataset. Future dispatches can reuse matching plans. The total budget and 20 worker threads stay unchanged.
+[Trial 50499539954](https://github.com/FlintChat/Flint/actions/runs/50499539954) started on the previous settings. Its JVM used a 17161 MiB maximum heap. On the existing weekly dataset, the same CodeQL CLI resolved a 20512 MiB maximum heap with the proposed split. The workflow logs the resolved settings for its actual dataset. Future dispatches can reuse matching plans. The total budget and 20 worker threads stay unchanged.
 
 ## Test Evidence
 

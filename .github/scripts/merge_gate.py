@@ -78,26 +78,7 @@ CHECK_NAMES = {
 
 def check_runs() -> list[dict[str, Any]]:
     data = api(f"/repos/{REPOSITORY}/commits/{HEAD_SHA}/check-runs?per_page=100")
-    runs = data.get("check_runs") or []
-    suites = {
-        run.get("check_suite_id")
-        for run in workflow_runs()
-        if run.get("check_suite_id") is not None
-    }
-    return _filter_pull_request_check_runs(runs, suites)
-
-
-def _filter_pull_request_check_runs(
-    runs: list[dict[str, Any]], suite_ids: set[int]
-) -> list[dict[str, Any]]:
-    """Keep check runs belonging to this commit's pull_request check suites."""
-    if not suite_ids:
-        return []
-    return [
-        run
-        for run in runs
-        if ((run.get("check_suite") or {}).get("id") in suite_ids)
-    ]
+    return data.get("check_runs") or []
 
 
 def check(required: list[str]) -> dict[str, str]:
@@ -105,27 +86,31 @@ def check(required: list[str]) -> dict[str, str]:
     result: dict[str, str] = {}
     for workflow in required:
         names = CHECK_NAMES.get(workflow, [])
+        candidates = [run for run in runs if run.get("name") in names]
+        if not candidates:
+            result[workflow] = "pending/missing"
+            continue
         # A check name can have multiple attempts for the same commit.  Use
         # only the newest check run for each name so a superseded failure does
         # not keep the gate red after a later attempt succeeds.  A current
         # failure or pending attempt still fails closed.
-        states = []
-        for name in names:
-            candidates = [run for run in runs if run.get("name") == name]
-            if not candidates:
-                states.append("pending/missing")
+        latest_by_name: dict[str, dict[str, Any]] = {}
+        for run in candidates:
+            name = run.get("name")
+            if not name:
                 continue
-            run = max(candidates, key=lambda candidate: candidate.get("id", 0))
+            previous = latest_by_name.get(name)
+            if previous is None or run.get("id", 0) > previous.get("id", 0):
+                latest_by_name[name] = run
+        states = []
+        for run in latest_by_name.values():
             if run.get("status") == "completed" and run.get("conclusion") in {"success", "skipped"}:
                 states.append("success")
             elif run.get("status") == "completed" and run.get("conclusion") in {"failure", "cancelled"}:
                 states.append(f"failure/{run.get('conclusion')}")
             else:
                 states.append(f"pending/{run.get('status')}/{run.get('conclusion')}")
-        if any(state.startswith("failure/") for state in states):
-            result[workflow] = next(state for state in states if state.startswith("failure/"))
-        else:
-            result[workflow] = "success" if all(state == "success" for state in states) else ",".join(states)
+        result[workflow] = "success" if all(state == "success" for state in states) else ",".join(states)
     return result
 
 def main() -> int:

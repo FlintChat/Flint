@@ -6,7 +6,7 @@ set -euo pipefail
 # keeps a copy for rollback, and restores the previous image if health fails.
 
 repo_root=/home/scr/flint
-repo_url=https://github.com/socir9/Flint.git
+repo_url=https://github.com/FlintChat/Flint.git
 ref=main
 sha=
 build_backend=0
@@ -44,7 +44,7 @@ done
     echo "repo root must stay under /home/scr/flint" >&2
     exit 2
 }
-[[ "$repo_url" == https://github.com/socir9/Flint.git ]] || {
+[[ "$repo_url" == https://github.com/FlintChat/Flint.git ]] || {
     echo "unexpected repository URL" >&2
     exit 2
 }

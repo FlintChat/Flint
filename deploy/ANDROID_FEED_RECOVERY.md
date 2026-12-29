@@ -3,9 +3,9 @@
 For the feed host administrator only. The receiver runs the copy of
 `publish-android.py` installed under `/opt/flint-android`. Updating the Git
 checkout alone does not update that copy. The failure on
-[PR #405](https://github.com/socir9/Flint/actions/runs/52364726340) occurred at
+[PR #405](https://github.com/FlintChat/Flint/actions/runs/52364726340) occurred at
 `trusted(feed)`, before activation. This offline tool handles the specific
-`flintprod` ownership reported in [#408](https://github.com/socir9/Flint/pull/408).
+`flintprod` ownership reported in [#408](https://github.com/FlintChat/Flint/pull/408).
 
 1. Confirm that the root publisher is the intended **exclusive** Android writer.
    If the private publisher still writes as `flintprod`, stop here and coordinate

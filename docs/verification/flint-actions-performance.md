@@ -93,7 +93,7 @@
       "environment": "Ubuntu PR 78ec0bb5",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "https://github.com/socir9/Flint/actions/runs/50685971239/job/156402029713",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/50685971239/job/156402029713",
       "reason": "Missing fontconfig development files. Install native Slint dependencies before building."
     },
     {
@@ -104,7 +104,7 @@
       "environment": "Ubuntu PR 78ec0bb5",
       "result": "FAIL",
       "source": "self-reported",
-      "artifact": "https://github.com/socir9/Flint/actions/runs/50685971239/job/156402029656",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/50685971239/job/156402029656",
       "reason": "A virtual deadline raced the real audio teardown executor. Keep the 5 second bound on a real dispatcher."
     },
     {
@@ -151,4 +151,4 @@ Run Android and ScreenShare manually on main to populate dependency caches after
 
 ## Acceptance criteria and remaining limitations
 
-Compare the post-merge runs with the [desktop](https://github.com/socir9/Flint/actions/runs/50682668644), [Android](https://github.com/socir9/Flint/actions/runs/50682662863), [backend](https://github.com/socir9/Flint/actions/runs/50682665740) and [Rust](https://github.com/socir9/Flint/actions/runs/50681316399) baselines. Confirm cache restores and Code Scanning processing separately. A cold build includes cache creation and the new test work.
+Compare the post-merge runs with the [desktop](https://github.com/FlintChat/Flint/actions/runs/50682668644), [Android](https://github.com/FlintChat/Flint/actions/runs/50682662863), [backend](https://github.com/FlintChat/Flint/actions/runs/50682665740) and [Rust](https://github.com/FlintChat/Flint/actions/runs/50681316399) baselines. Confirm cache restores and Code Scanning processing separately. A cold build includes cache creation and the new test work.

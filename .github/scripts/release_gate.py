@@ -23,7 +23,7 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 
-REPOSITORY = "socir9/Flint"
+REPOSITORY = "FlintChat/Flint"
 ALLOWED_AUTHORS = {"socir9", "Blendehr"}
 WORKFLOWS = {
     "screenshare": "ScreenShare",
@@ -205,7 +205,7 @@ def verify(
     interval_seconds: int = 20,
 ) -> dict[str, Any]:
     if repository != REPOSITORY:
-        raise GateError("Release is allowed only for socir9/Flint")
+        raise GateError("Release is allowed only for FlintChat/Flint")
     if ref != "refs/heads/main":
         raise GateError("Release is allowed only from refs/heads/main")
     if len(release_sha) != 40 or any(char not in "0123456789abcdef" for char in release_sha):

@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLINT_SERVER_REPO: https://github.com/socir9/Flint.git
+  FLINT_SERVER_REPO: https://github.com/FlintChat/Flint.git
   FLINT_SERVER_REF: ${{ github.ref_name }}
 
 jobs:
@@ -33,10 +33,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Check out the requested source
+      - name: Check out trusted release tooling
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ inputs.sha || github.sha }}
+          ref: ${{ github.sha }}
+          path: trusted
           fetch-depth: 1
           persist-credentials: false
 
@@ -67,7 +68,7 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "FLINT_TARGET_SHA must be a full lowercase commit SHA" >&2; exit 1; }
           printf 'Installing remote updater for %s\n' "$sha"
           ssh "${ssh_opts[@]}" "$remote" 'install -d -m 750 /home/scr/flint-update-state'
-          scp "${ssh_opts[@]}" deploy/flint-server-update.sh "$remote:/home/scr/flint-server-update.sh"
+          scp "${ssh_opts[@]}" trusted/deploy/flint-server-update.sh "$remote:/home/scr/flint-server-update.sh"
           remote_command=(/home/scr/flint-server-update.sh --repo-root /home/scr/flint --repo-url "$FLINT_SERVER_REPO" --ref "$FLINT_SERVER_REF" --sha "$sha" --build-backend)
           remote_command+=(--activate-api)
           printf -v remote_script '%q ' "${remote_command[@]}"

@@ -8,7 +8,7 @@ trusted main on the dedicated Rust runner
   submit /language:rust/full and wait for GitHub processing
 ```
 
-[Run 50547590727](https://github.com/socir9/Flint/actions/runs/50547590727/job/155969186611) completed analysis but GitHub rejected the results because default setup was enabled. GitHub [requires default setup to be disabled](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/troubleshoot-sarif-uploads/default-setup-enabled) for externally generated CodeQL SARIF. The repository has returned to advanced setup. The original advanced workflow handles Actions, C/C++, Python, Java/Kotlin and scheduled Rust jobs.
+[Run 50547590727](https://github.com/FlintChat/Flint/actions/runs/50547590727/job/155969186611) completed analysis but GitHub rejected the results because default setup was enabled. GitHub [requires default setup to be disabled](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/troubleshoot-sarif-uploads/default-setup-enabled) for externally generated CodeQL SARIF. The repository has returned to advanced setup. The original advanced workflow handles Actions, C/C++, Python, Java/Kotlin and scheduled Rust jobs.
 
 ## Evidence
 

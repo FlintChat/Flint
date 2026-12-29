@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REPOSITORY" = "socir9/Flint"
+          test "$GITHUB_REPOSITORY" = "FlintChat/Flint"
           test "$GITHUB_REF" = "refs/heads/main"
           test "$TARGET_SHA" = "$(git rev-parse HEAD)"
           python3 .github/scripts/release_gate.py verify \

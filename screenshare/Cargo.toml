@@ -27,7 +27,7 @@ name = "device-screen-peer"
 required-features = ["synthetic-media-tests"]
 
 [dependencies]
-base64 = { version = "=0.22.1" }
+base64 = { version = "=0.23.1" }
 md-5 = "=0.10.6"
 serde_json = "1"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

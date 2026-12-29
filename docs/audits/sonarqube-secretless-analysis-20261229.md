@@ -84,7 +84,7 @@ Sonar's architecture/design features have separate product and language limitati
 
 ## Administrative follow-up
 
-1. Disable Automatic Analysis for `FlintChat_Flint` under the project Analysis Method settings. CI-based analysis and Automatic Analysis cannot run together.
+1. Disable Automatic Analysis for `FlintChat_Flint` under **Administration → Analysis Method** before running the CI workflow. CI-based analysis and Automatic Analysis cannot run together.
 2. Confirm `FlintChat/Flint` is bound to `FlintChat_Flint`.
 3. Assign the built-in `Sonar way` Quality Gate or an approved equivalent. The current main status remains `NONE`.
 4. Run this workflow on `main` and one same-repository pull request.

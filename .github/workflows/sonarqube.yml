@@ -148,8 +148,11 @@ jobs:
           # Backend has path filters. Wait briefly for a matching run to appear,
           # then wait for that exact SHA instead of racing it.
           for _ in $(seq 1 6); do
-            runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"
+            if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
+              echo 'GitHub Actions API lookup failed. SonarQube will continue without coverage.'
+              exit 0
+            fi
             run_id="$(jq -r '.workflow_runs | map(select(.name == "Backend")) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
             if [ -n "${run_id}" ]; then break; fi
             sleep 10
@@ -161,7 +164,10 @@ jobs:
           fi
 
           for _ in $(seq 1 120); do
-            run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"
+            if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
+              echo 'GitHub Actions API status lookup failed. SonarQube will continue without coverage.'
+              exit 0
+            fi
             run_status="$(jq -r '.status' <<<"${run}")"
             run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
             if [ "${run_status}" = completed ]; then break; fi
@@ -177,8 +183,11 @@ jobs:
             exit 0
           fi
 
-          artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "${api}/actions/runs/${run_id}/artifacts?per_page=100")"
+          if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
+            echo 'GitHub Actions API artifact lookup failed. SonarQube will continue without coverage.'
+            exit 0
+          fi
           artifact_name="$(jq -r '.artifacts | map(select(.expired == false and (.name | startswith("backend-verification-")))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
           if [ -z "${artifact_name}" ]; then
             echo 'Backend verification artifact is unavailable. SonarQube will report coverage as unavailable.'
@@ -190,6 +199,7 @@ jobs:
       - name: Download backend verification artifact
         if: steps.backend-coverage.outputs.run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
         with:
           name: ${{ steps.backend-coverage.outputs.artifact_name }}
           run-id: ${{ steps.backend-coverage.outputs.run_id }}

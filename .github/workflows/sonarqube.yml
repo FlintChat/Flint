@@ -1,0 +1,282 @@
+name: SonarQube Cloud
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sonar-project.properties'
+      - '.github/**'
+      - 'screenshare/**'
+      - 'server/**'
+      - 'infra/**'
+      - 'deploy/**'
+      - 'contracts/**'
+      - 'scripts/**'
+      - 'compose*.yaml'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'screenshare/Cargo.toml'
+      - 'screenshare/Cargo.lock'
+      - 'server/pyproject.toml'
+      - 'server/uv.lock'
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'sonar-project.properties'
+      - '.github/**'
+      - 'screenshare/**'
+      - 'server/**'
+      - 'infra/**'
+      - 'deploy/**'
+      - 'contracts/**'
+      - 'scripts/**'
+      - 'compose*.yaml'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'screenshare/Cargo.toml'
+      - 'screenshare/Cargo.lock'
+      - 'server/pyproject.toml'
+      - 'server/uv.lock'
+  workflow_dispatch:
+
+concurrency:
+  group: sonarqube-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: SonarQube Cloud analysis
+    # GitHub does not grant id-token:write to fork pull requests. Skipping the
+    # upload there preserves the fork trust boundary instead of weakening it.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANALYSIS_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          ref: ${{ env.ANALYSIS_SHA }}
+          persist-credentials: false
+
+      - name: Set up Java 17 for the scanner
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify configured analysis scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "SonarQube analysis SHA: ${ANALYSIS_SHA}"
+          python3 - <<'PY'
+          from pathlib import Path
+
+          required = [
+              "sonar-project.properties",
+              "screenshare/src",
+              "screenshare/update-core/src",
+              "screenshare/update-helper/src",
+              "screenshare/release-tool/src",
+              "screenshare/android/kotlin/app/src/main",
+              "server/src",
+              "infra",
+              "deploy",
+              "contracts",
+              ".github/workflows",
+              "screenshare/tests/native_file_drop.cpp",
+          ]
+          missing = [path for path in required if not Path(path).exists()]
+          if missing:
+              raise SystemExit(f"Missing SonarQube analysis path(s): {missing}")
+          slint = list(Path(".").rglob("*.slint"))
+          print(f"Slint files present: {len(slint)}")
+          print("WARNING: SonarQube Cloud has no Slint analyzer. Slint is not counted as analyzed code.")
+          if not Path("screenshare/tests/native_file_drop.cpp").exists():
+              raise SystemExit("C++ scope file is missing")
+          if not list(Path(".").rglob("compile_commands.json")):
+              print("WARNING: no compile_commands.json is present. C/C++ analysis uses scanner defaults.")
+          PY
+
+      - name: Restore Gradle dependencies for JVM analysis
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/jars-*
+            ~/.gradle/caches/transforms-*
+            ~/.gradle/caches/9.9.4
+          key: android-jvm-v1-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
+          restore-keys: |
+            android-jvm-v1-${{ runner.os }}-
+
+      - name: Compile JVM sources for SonarQube
+        run: >-
+          ./gradlew --no-daemon --no-build-cache
+          :compose:app:compileDebugJavaWithJavac
+          :compose:app:compileReleaseJavaWithJavac
+          testClasses
+          :compose:app:compileDebugAndroidTestJavaWithJavac
+
+      - name: Download matching backend coverage artifact
+        id: backend-coverage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .sonar
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+          run_id=''
+          run_status=''
+          run_conclusion=''
+
+          # Backend has path filters. Wait briefly for a matching run to appear,
+          # then wait for that exact SHA instead of racing it.
+          for _ in $(seq 1 6); do
+            if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
+              echo 'GitHub Actions API lookup failed. SonarQube will continue without coverage.'
+              exit 0
+            fi
+            run_id="$(jq -r '.workflow_runs | map(select(.name == "Backend")) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
+            if [ -n "${run_id}" ]; then break; fi
+            sleep 10
+          done
+
+          if [ -z "${run_id}" ]; then
+            echo 'No Backend workflow was triggered for this SHA. SonarQube will report coverage as unavailable.'
+            exit 0
+          fi
+
+          for _ in $(seq 1 120); do
+            if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
+              echo 'GitHub Actions API status lookup failed. SonarQube will continue without coverage.'
+              exit 0
+            fi
+            run_status="$(jq -r '.status' <<<"${run}")"
+            run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
+            if [ "${run_status}" = completed ]; then break; fi
+            sleep 15
+          done
+
+          if [ "${run_status}" != completed ]; then
+            echo 'Backend workflow did not complete within the bounded wait. SonarQube will report coverage as unavailable.'
+            exit 0
+          fi
+          if [ "${run_conclusion}" != success ]; then
+            echo "Backend workflow concluded ${run_conclusion}. SonarQube will report coverage as unavailable."
+            exit 0
+          fi
+
+          if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+            "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
+            echo 'GitHub Actions API artifact lookup failed. SonarQube will continue without coverage.'
+            exit 0
+          fi
+          artifact_name="$(jq -r '.artifacts | map(select(.expired == false and (.name | startswith("backend-verification-")))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
+          if [ -z "${artifact_name}" ]; then
+            echo 'Backend verification artifact is unavailable. SonarQube will report coverage as unavailable.'
+            exit 0
+          fi
+          echo "run_id=${run_id}" >> "${GITHUB_OUTPUT}"
+          echo "artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
+
+      - name: Download backend verification artifact
+        if: steps.backend-coverage.outputs.run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          name: ${{ steps.backend-coverage.outputs.artifact_name }}
+          run-id: ${{ steps.backend-coverage.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/backend-verification
+
+      - name: Import backend coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .sonar
+          mkdir -p "${RUNNER_TEMP}/backend-verification"
+          coverage="$(find "${RUNNER_TEMP}/backend-verification" -type f -name coverage.xml -print -quit)"
+          if [ -z "${coverage}" ]; then
+            echo 'Backend artifact did not contain coverage.xml. SonarQube will report coverage as unavailable.'
+            exit 0
+          fi
+          cp "${coverage}" .sonar/backend-coverage.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path('.sonar/backend-coverage.xml')
+          tree = ET.parse(report)
+          changed = 0
+          normalized_sources = 0
+          for class_node in tree.getroot().iter('class'):
+              filename = class_node.get('filename', '')
+              if filename.startswith('src/'):
+                  class_node.set('filename', f'server/{filename}')
+                  changed += 1
+          for source_node in tree.getroot().iter('source'):
+              if (source_node.text or '').strip() == '/app':
+                  source_node.text = '.'
+                  normalized_sources += 1
+          if changed or normalized_sources:
+              tree.write(report, encoding='utf-8', xml_declaration=True)
+          print(f'Normalized {changed} backend coverage paths and {normalized_sources} report source roots.')
+          PY
+          echo 'Backend coverage imported from the matching CI artifact.'
+
+      - name: Prepare scanner arguments
+        id: scanner-args
+        shell: bash
+        run: |
+          extra=''
+          if [ -f .sonar/backend-coverage.xml ]; then
+            extra='-Dsonar.python.coverage.reportPaths=.sonar/backend-coverage.xml'
+          fi
+          bins=''
+          for variant in debug release debugUnitTest debugAndroidTest; do
+            dir="screenshare/android/kotlin/app/build/tmp/kotlin-classes/${variant}"
+            if [ -d "${dir}" ]; then
+              bins="${bins}${bins:+,}${dir}"
+            fi
+          done
+          while IFS= read -r dir; do
+            bins="${bins}${bins:+,}${dir}"
+          done < <(find screenshare/android/kotlin/app/build/intermediates/javac \
+            -mindepth 3 -maxdepth 3 -type d -name classes -print 2>/dev/null)
+          if [ -n "${bins}" ]; then
+            extra="${extra} -Dsonar.java.binaries=${bins}"
+          fi
+          echo "SONAR_EXTRA_ARGS=${extra}" >> "${GITHUB_ENV}"
+
+      # Secretless Analysis exchanges this job's OIDC identity for a short-lived,
+      # project-scoped token. No SONAR_TOKEN secret is stored in GitHub.
+      - name: Authenticate to SonarQube Cloud with OIDC
+        id: auth
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          project-key: FlintChat_Flint
+
+      - name: Run SonarQube Cloud scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        with:
+          args: >-
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            ${{ env.SONAR_EXTRA_ARGS }}

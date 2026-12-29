@@ -65,6 +65,31 @@ class MergeGateTests(unittest.TestCase):
         ]
         self.assertEqual(gate._filter_pull_request_check_runs(runs, {200}), [runs[1]])
 
+    def test_workflow_runs_filters_at_source_and_paginates(self):
+        first_page = [{"head_sha": "head", "event": "pull_request", "id": 1}]
+        first_page.extend({"head_sha": "other", "event": "push", "id": index} for index in range(2, 101))
+        second_page = [{"head_sha": "head", "event": "pull_request", "id": 101}]
+        pages = [first_page, second_page]
+        calls = []
+        original_api = gate.api
+        original_head_sha = gate.HEAD_SHA
+        try:
+            gate.HEAD_SHA = "head"
+
+            def fake_api(path):
+                calls.append(path)
+                return {"workflow_runs": pages[len(calls) - 1]}
+
+            gate.api = fake_api
+            self.assertEqual([run["id"] for run in gate.workflow_runs()], [1, 101])
+        finally:
+            gate.api = original_api
+            gate.HEAD_SHA = original_head_sha
+
+        self.assertIn("head_sha=head", calls[0])
+        self.assertIn("event=pull_request", calls[0])
+        self.assertIn("page=2", calls[1])
+
 
 if __name__ == "__main__":
     unittest.main()

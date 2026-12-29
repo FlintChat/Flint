@@ -57,8 +57,26 @@ def changed_files() -> list[str]:
 
 
 def workflow_runs() -> list[dict[str, Any]]:
-    data = api(f"/repos/{REPOSITORY}/actions/runs?per_page=100")
-    runs = data.get("workflow_runs") or []
+    runs: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        query = urlencode(
+            {
+                "head_sha": HEAD_SHA,
+                "event": "pull_request",
+                "per_page": 100,
+                "page": page,
+            }
+        )
+        data = api(f"/repos/{REPOSITORY}/actions/runs?{query}")
+        page_runs = data.get("workflow_runs") or []
+        if not page_runs:
+            break
+        runs.extend(page_runs)
+        if len(page_runs) < 100:
+            break
+        page += 1
+
     return [
         run
         for run in runs

@@ -362,7 +362,7 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" != pull_request ]; then
             changed_cpp=true
           else
-            changed_files="$(git diff --name-only "${BASE_SHA}" "${ANALYSIS_SHA}")"
+            changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
             if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
               changed_cpp=true
             fi

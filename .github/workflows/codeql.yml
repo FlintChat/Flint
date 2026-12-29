@@ -9,6 +9,7 @@ on:
       - "server/**"
       - "infra/**"
       - "contracts/**"
+      - "compose/**"
       - "*.gradle"
       - "gradle.properties"
       - "gradle/**"
@@ -21,6 +22,7 @@ on:
       - "server/**"
       - "infra/**"
       - "contracts/**"
+      - "compose/**"
       - "*.gradle"
       - "gradle.properties"
       - "gradle/**"
@@ -158,3 +160,5 @@ jobs:
             ~/.gradle/caches/9.9.4
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
+
+# Compose path is covered so merge gate cannot wait for a missing CodeQL run.

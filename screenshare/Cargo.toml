@@ -50,7 +50,7 @@ orbitchat-update-core = { path = "update-core" }
 semver = "=1.0.28"
 directories = "6"
 livekit = { version = "=0.9.3", features = ["rustls-tls-native-roots", "glib-main-loop"] }
-libwebrtc = { version = "=0.3.50" }
+libwebrtc = { version = "=0.5.2" }
 rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "tokio"] }
 
 [target.'cfg(windows)'.dependencies]

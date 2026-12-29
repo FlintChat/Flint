@@ -279,7 +279,8 @@ jobs:
           cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml \
             --workspace --all-targets --features synthetic-media-tests \
             --lcov --output-path "$RUNNER_TEMP/rust-coverage.lcov" -- \
-            --test-threads=1
+            --test-threads=1 \
+            --skip real_ffmpeg_reads_private_ram_source_without_preview_spool
           test -s "$RUNNER_TEMP/rust-coverage.lcov"
           grep -q '^SF:' "$RUNNER_TEMP/rust-coverage.lcov"
       - name: Upload SonarQube native coverage artifacts

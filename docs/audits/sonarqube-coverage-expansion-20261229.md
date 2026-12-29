@@ -28,6 +28,7 @@ Coverage is never synthesized. A missing producer workflow or missing report lea
 - Android instrumentation tests are not run by the existing JVM job. The JaCoCo reports cover the executed JVM unit-test variants.
 - Slint has no SonarQube Cloud analyzer. Native Slint headless tests remain a separate validation signal.
 - C++ coverage covers the native file-drop boundary test compiled by Clang. It does not represent every native dependency.
+- The Rust LLVM coverage command skips `real_ffmpeg_reads_private_ram_source_without_preview_spool` because that existing FFmpeg test fails only under LLVM instrumentation with `Media decoder failed`. The regular ScreenShare workflow still executes the test, and the skip is limited to the coverage run.
 - Exact final percentages and test counts are filled from the completed GitHub Actions run and SonarQube MCP readback.
 
 ## Official references

@@ -27,7 +27,7 @@ jobs:
   trial:
     name: Rust CodeQL V1 (${{ github.event.schedule == '17 3 * * 1' && 'weekly' || inputs.mode || 'full' }})
     if: >-
-      github.repository == 'socir9/Flint' && github.ref == 'refs/heads/main' &&
+      github.repository == 'FlintChat/Flint' && github.ref == 'refs/heads/main' &&
       ((github.event_name == 'schedule' &&
         (github.event.schedule == '17 3 * * 1' || github.event.schedule == '43 4 1 * *')) ||
        (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'weekly')))
@@ -42,7 +42,7 @@ jobs:
     steps:
       - name: Require exact trusted ref and host before checkout
         run: |
-          test "$GITHUB_REPOSITORY" = socir9/Flint
+          test "$GITHUB_REPOSITORY" = FlintChat/Flint
           test "$GITHUB_REF" = refs/heads/main
           test "$RUNNER_NAME" = technolutions-codeql-rust-host
           echo "CLI_ROOT=$RUNNER_TOOL_CACHE/CodeQL/2.27.7/x64/codeql" >> "$GITHUB_ENV"

@@ -1,6 +1,6 @@
 ## Summary
 
-Fix [CodeQL Java/Kotlin autobuild](https://github.com/socir9/Flint/actions/runs/49525692866/job/152476520030) on abcdb252. The default scanner starts at the repository root and could not discover either nested Android build. Expose both through a Gradle composite with the existing Gradle 8.11.1 version, a checksum-pinned wrapper and root clean, assemble and testClasses tasks. Pass the in-process Kotlin compiler setting to both included builds so tracing sees Kotlin even with a warm daemon.
+Fix [CodeQL Java/Kotlin autobuild](https://github.com/FlintChat/Flint/actions/runs/49525692866/job/152476520030) on abcdb252. The default scanner starts at the repository root and could not discover either nested Android build. Expose both through a Gradle composite with the existing Gradle 8.11.1 version, a checksum-pinned wrapper and root clean, assemble and testClasses tasks. Pass the in-process Kotlin compiler setting to both included builds so tracing sees Kotlin even with a warm daemon.
 
 Standalone Android builds, signing, desktop Slint sources and the default GitHub scanning configuration remain unchanged.
 

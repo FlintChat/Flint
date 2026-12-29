@@ -21,7 +21,7 @@ on:
       - 'server/pyproject.toml'
       - 'server/uv.lock'
   pull_request:
-    branches: [main]
+    branches: [main, chore/sonarqube-secretless-20261229]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'sonar-project.properties'

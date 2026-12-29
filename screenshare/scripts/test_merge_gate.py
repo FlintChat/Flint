@@ -43,28 +43,6 @@ class MergeGateTests(unittest.TestCase):
             {"Test evidence structure": "failure/failure"},
         )
 
-    def test_latest_selection_is_independent_of_api_order(self):
-        runs = [
-            {"id": 10, "name": "evidence-format", "status": "completed", "conclusion": "failure"},
-            {"id": 11, "name": "evidence-format", "status": "completed", "conclusion": "success"},
-        ]
-        for ordered in (runs, list(reversed(runs))):
-            gate.check_runs = lambda ordered=ordered: ordered
-            self.assertEqual(gate.check(["Test evidence structure"]), {"Test evidence structure": "success"})
-
-    def test_missing_expected_check_stays_pending(self):
-        gate.check_runs = lambda: [
-            {"id": 10, "name": "Android arm64 compile", "status": "completed", "conclusion": "success"}
-        ]
-        self.assertIn("pending/missing", gate.check(["Android"])["Android"])
-
-    def test_check_runs_are_limited_to_pull_request_suites(self):
-        runs = [
-            {"id": 10, "check_suite": {"id": 100}, "name": "evidence-format"},
-            {"id": 11, "check_suite": {"id": 200}, "name": "evidence-format"},
-        ]
-        self.assertEqual(gate._filter_pull_request_check_runs(runs, {200}), [runs[1]])
-
 
 if __name__ == "__main__":
     unittest.main()

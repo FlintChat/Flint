@@ -97,7 +97,7 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", workflow)
         self.assertIn("path: trusted", workflow)
         self.assertIn("trusted/deploy/flint-server-update.sh", workflow)
-        self.assertIn("FLINT_TARGET_SHA", workflow)
+        self.assertIn("FLINT_TARGET_SHA: ${{ inputs.sha || github.sha }}", workflow)
         self.assertIn("--sha \"$sha\"", workflow)
 
 

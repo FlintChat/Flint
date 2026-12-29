@@ -23,6 +23,12 @@ class FlintActivity : ComponentActivity() {
     private val alertPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         model.syncBackgroundMessages()
     }
+    private var pendingPermissionCode = 0
+    private val runtimePermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val code = pendingPermissionCode
+        pendingPermissionCode = 0
+        if (code == 75) calls.bridge.microphonePermissionResult()
+    }
     val isRtcPreviewVisible: Boolean
         get() = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
             model.state.value.let { it.page == Page.Home && it.call != null && it.media == null }
@@ -133,12 +139,9 @@ class FlintActivity : ComponentActivity() {
         }
     }
 
-    @Deprecated("Android permission callback used by the shared Android call engine")
-    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, grants: IntArray) {
-        super.onRequestPermissionsResult(code, permissions, grants)
-        // Only the RECORD_AUDIO request (code 75 in RealtimeBridge) may resolve the
-        // pending microphone wait; camera (74) and notifications (76) must not.
-        if (code == 75) calls.bridge.microphonePermissionResult()
+    internal fun requestRuntimePermissions(permissions: Array<String>, code: Int) {
+        pendingPermissionCode = code
+        runtimePermissions.launch(permissions)
     }
 
     private fun setDrawerEdge(enabled: Boolean) {

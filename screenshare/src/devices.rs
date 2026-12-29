@@ -25,6 +25,7 @@ struct Preferences {
 struct State {
     monitors: Vec<Device>,
     microphones: Vec<Device>,
+    #[cfg(target_os = "linux")]
     outputs: Vec<Device>,
     cameras: Vec<Device>,
     preferences: Preferences,
@@ -302,14 +303,19 @@ fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
                 label: device.name,
             })
             .collect::<Vec<_>>();
-        let mut default_label = String::from("System default microphone");
         #[cfg(target_os = "linux")]
-        if let Ok(id) = screenshare::audio_devices::default_source() {
-            if let Some(device) = microphones.iter().find(|d| d.id == id) {
-                default_label.push_str(" · ");
-                default_label.push_str(&device.label);
+        let default_label = {
+            let mut label = String::from("System default microphone");
+            if let Ok(id) = screenshare::audio_devices::default_source() {
+                if let Some(device) = microphones.iter().find(|d| d.id == id) {
+                    label.push_str(" · ");
+                    label.push_str(&device.label);
+                }
             }
-        }
+            label
+        };
+        #[cfg(not(target_os = "linux"))]
+        let default_label = String::from("System default microphone");
         #[cfg(target_os = "linux")]
         let (sinks, output_label) = {
             let sinks = command_json("pactl", &["-f", "json", "list", "sinks"])
@@ -398,6 +404,7 @@ pub fn setup(app: &AppWindow) {
     let state = Arc::new(Mutex::new(State {
         monitors: vec![],
         microphones: vec![],
+        #[cfg(target_os = "linux")]
         outputs: vec![],
         cameras: vec![],
         preferences: load_preferences(&path),

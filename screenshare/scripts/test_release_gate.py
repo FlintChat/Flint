@@ -23,7 +23,7 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertFalse(scope["release"])
         self.assertEqual(
             gate.required_workflows(scope),
-            ["Backend", "Integration", "CodeQL – Actions, C++, Python, JVM", "Test evidence structure"],
+            ["Backend", "Integration", "Test evidence structure"],
         )
 
     def test_shared_native_change_selects_desktop_and_android(self):

@@ -61,7 +61,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace-${{ matrix.shard }}
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/workspace-${{ matrix.shard }}.json -- ${{ matrix.command }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-windows-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -79,7 +79,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.23.1
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: 3.12.10
       - name: Rust toolchain
@@ -114,7 +114,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: task-workflow
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -191,7 +191,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: workspace-${{ matrix.shard }}
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/workspace-${{ matrix.shard }}.json -- ${{ matrix.command }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-linux-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -215,7 +215,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.23.1
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: 3.12.10
       - name: Rust toolchain
@@ -270,7 +270,7 @@ jobs:
         env:
           ORBITCHAT_EVIDENCE_SUITE: task-workflow
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: machine-evidence-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}

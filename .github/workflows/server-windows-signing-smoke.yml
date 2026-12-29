@@ -27,23 +27,48 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: 3.12.10
       - name: Verify server signing prerequisites
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
-            $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
-            if (-not $winget) { throw 'git and winget are missing' }
-            & $winget.Source install --id Git.Git --exact --source winget --silent --accept-package-agreements --accept-source-agreements
-            if ($LASTEXITCODE -notin @(0, 3010)) { throw "Git installation failed with exit code $LASTEXITCODE" }
-            $gitPath = 'C:\Program Files\Git\cmd'
-            if (Test-Path -LiteralPath $gitPath) {
-              Add-Content -LiteralPath $env:GITHUB_PATH -Value $gitPath
-              $env:PATH = "$gitPath;$env:PATH"
+          $gitExe = (Get-Command git.exe -ErrorAction SilentlyContinue).Source
+          if (-not $gitExe) {
+            foreach ($candidate in @(
+              'C:\Program Files\Git\cmd\git.exe',
+              'C:\Program Files\Git\bin\git.exe'
+            )) {
+              if (Test-Path -LiteralPath $candidate) {
+                $gitExe = $candidate
+                break
+              }
             }
+          }
+          if (-not $gitExe) {
+            $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+            if (-not $winget) { throw 'git is unavailable and winget is missing' }
+            & $winget.Source install --id Git.Git --exact --source winget --silent --accept-package-agreements --accept-source-agreements
+            $wingetExitCode = $LASTEXITCODE
+            foreach ($candidate in @(
+              'C:\Program Files\Git\cmd\git.exe',
+              'C:\Program Files\Git\bin\git.exe'
+            )) {
+              if (Test-Path -LiteralPath $candidate) {
+                $gitExe = $candidate
+                break
+              }
+            }
+            if (-not $gitExe) {
+              throw "Git is unavailable after winget (exit code $wingetExitCode)"
+            }
+          }
+          $gitPath = Split-Path -Parent $gitExe
+          Add-Content -LiteralPath $env:GITHUB_PATH -Value $gitPath
+          $env:PATH = "$gitPath;$env:PATH"
+          if (-not (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+            throw "Git was found at $gitExe but could not be added to PATH"
           }
           if (-not (Test-Path -LiteralPath 'C:\flint-runtime\bin\ffmpeg.exe')) { throw 'FFmpeg runtime is missing' }
           if (-not (Test-Path -LiteralPath 'C:\flint-runtime\LICENSE')) { throw 'FFmpeg license is missing' }
@@ -101,7 +126,7 @@ jobs:
           pwsh -NoProfile -File screenshare/scripts/windows-authenticode-sign.ps1 -InputDirectory "$out\runtime" -PublicTrust screenshare/update-core/update-trust.json -Output "$out\signing.json"
           python screenshare/scripts/package-runtime.py zip-windows --input "$out\runtime" --output "$out\Flint-windows-runtime.zip"
           Get-Content "$out\signing.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: flint-windows-server-signing-${{ github.sha }}
           path: ${{ runner.temp }}/flint-windows-${{ github.run_id }}

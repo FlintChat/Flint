@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.view.WindowManager
 import kotlinx.coroutines.*
 import java.lang.ref.WeakReference
 
@@ -83,7 +84,7 @@ class CallSession private constructor(override val applicationContext: Context) 
     override fun requestPermissions(permissions: Array<String>, code: Int) {
         main.post {
             val target = synchronized(ownership) { if (lifecycle.visible) activity.get() else null }
-            target?.requestPermissions(permissions, code)
+            target?.requestRuntimePermissions(permissions, code)
         }
     }
     override fun runOnUiThread(action: Runnable) { main.post(action) }
@@ -93,10 +94,22 @@ class CallSession private constructor(override val applicationContext: Context) 
         return target?.requestRtcShare(id, generation) == true
     }
     override fun displayMetrics(): DisplayMetrics {
+        val resources = applicationContext.resources.displayMetrics
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = applicationContext.getSystemService(WindowManager::class.java)
+                .maximumWindowMetrics.bounds
+            return DisplayMetrics().apply {
+                setTo(resources)
+                widthPixels = bounds.width()
+                heightPixels = bounds.height()
+            }
+        }
         val display = applicationContext.getSystemService(android.hardware.display.DisplayManager::class.java)
             .getDisplay(android.view.Display.DEFAULT_DISPLAY)
-        return if (display == null) applicationContext.resources.displayMetrics
-            else DisplayMetrics().also { display.getRealMetrics(it) }
+        @Suppress("DEPRECATION")
+        return DisplayMetrics().also { metrics ->
+            if (display == null) metrics.setTo(resources) else display.getRealMetrics(metrics)
+        }
     }
     override fun callStarting(id: String) {
         val old = synchronized(ownership) {

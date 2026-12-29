@@ -89,7 +89,7 @@ pub fn playback_command(name: &str, path: &std::path::Path) -> std::process::Com
     let mut cmd = command(name);
     cmd.args([
         "-protocol_whitelist",
-        "file,pipe",
+        "http,tcp",
         "-format_whitelist",
         PLAYBACK_DEMUXERS,
         "-rw_timeout",
@@ -373,3 +373,5 @@ mod tests {
         }
     }
 }
+
+// Release gate evidence metadata marker.

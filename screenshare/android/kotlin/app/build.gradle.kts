@@ -1,8 +1,12 @@
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("jacoco")
 }
+
 if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
@@ -84,3 +88,52 @@ dependencies {
     testImplementation("org.json:json:20250517")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
+
+// Keep JVM coverage generation in the existing Android test job. The reports
+// cover both Java and Kotlin sources and are consumed by the repository-root
+// SonarScanner through sonar.coverage.jacoco.xmlReportPaths.
+fun registerJacocoUnitTestReport(variant: String) {
+    val capitalized = variant.replaceFirstChar { it.uppercase() }
+    tasks.register<JacocoReport>("jacoco${capitalized}UnitTestReport") {
+        group = "verification"
+        description = "Generate JaCoCo XML coverage for the $variant JVM unit tests"
+        dependsOn("test${capitalized}UnitTest")
+
+        reports {
+            xml.required.set(true)
+            html.required.set(false)
+            csv.required.set(false)
+        }
+
+        val excluded = listOf(
+            "**/R.class",
+            "**/R\\$*.class",
+            "**/BuildConfig.*",
+            "**/Manifest*.*",
+            "**/*_Factory.class",
+            "**/*_MembersInjector.class",
+            "**/*_HiltModules*.*",
+        )
+        classDirectories.setFrom(
+            fileTree(layout.buildDirectory.dir("tmp/kotlin-classes/$variant")) {
+                exclude(excluded)
+            },
+            fileTree(layout.buildDirectory.dir("intermediates/javac/$variant/compile${capitalized}JavaWithJavac/classes")) {
+                exclude(excluded)
+            },
+        )
+        sourceDirectories.setFrom(files("src/main/java", "src/main/kotlin"))
+        executionData.setFrom(
+            fileTree(layout.buildDirectory) {
+                include(
+                    "jacoco/test${capitalized}UnitTest.exec",
+                    "outputs/unit_test_code_coverage/${variant}UnitTest/test${capitalized}UnitTest.exec",
+                    "outputs/unit_test_code_coverage/${variant}UnitTest/test${capitalized}UnitTest.ec",
+                )
+            },
+        )
+    }
+}
+
+registerJacocoUnitTestReport("debug")
+registerJacocoUnitTestReport("release")

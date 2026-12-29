@@ -14,13 +14,19 @@ fn qt_native_file_drop_reaches_the_chat_and_respects_login() {
     let flags = std::process::Command::new("pkg-config")
         .args(["--cflags", "--libs", "Qt6Widgets"]).output().unwrap();
     assert!(flags.status.success());
-    let status = std::process::Command::new("c++")
+    let cxx = std::env::var("FLINT_NATIVE_CXX").unwrap_or_else(|_| "c++".to_owned());
+    let extra_cxxflags = std::env::var("FLINT_NATIVE_CXXFLAGS").unwrap_or_default();
+    let status = std::process::Command::new(cxx)
         .args(["-shared", "-fPIC", "-std=c++17"])
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/native_file_drop.cpp"))
         .args(["-o"]).arg(&library)
         .args(std::str::from_utf8(&flags.stdout).unwrap().split_whitespace())
+        .args(extra_cxxflags.split_whitespace())
         .status().unwrap();
     assert!(status.success());
+    if let Ok(object) = std::env::var("FLINT_NATIVE_COVERAGE_OBJECT") {
+        std::fs::copy(&library, object).unwrap();
+    }
     let handle = unsafe { libc::dlopen(CString::new(library.to_str().unwrap()).unwrap().as_ptr(), libc::RTLD_NOW) };
     assert!(!handle.is_null());
     let function = unsafe { libc::dlsym(handle, c"flint_test_drop".as_ptr()) };

@@ -6,6 +6,8 @@ on:
       - "screenshare/src/**"
       - "screenshare/ui/**"
       - ".github/workflows/android.yml"
+      - ".github/workflows/sonarqube.yml"
+      - "sonar-project.properties"
       - ".cargo/**"
   push:
     branches: [integration]
@@ -14,6 +16,8 @@ on:
       - "screenshare/src/**"
       - "screenshare/ui/**"
       - ".github/workflows/android.yml"
+      - ".github/workflows/sonarqube.yml"
+      - "sonar-project.properties"
       - ".cargo/**"
   workflow_dispatch:
 permissions:
@@ -55,7 +59,7 @@ jobs:
           native=false
           jvm=false
           preview=false
-          if grep -Eq '^\.github/workflows/android\.yml$' <<<"$files"; then
+          if grep -Eq '^(\.github/workflows/android\.yml|\.github/workflows/sonarqube\.yml|sonar-project\.properties)$' <<<"$files"; then
             native=true
             jvm=true
             preview=true
@@ -188,6 +192,15 @@ jobs:
                   raise SystemExit(f"Missing or failing Android tests for {task}")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                   print(f"- {task} passed {count} JVM tests", file=summary)
+      - name: Generate JaCoCo XML reports for JVM coverage
+        run: ./gradlew --no-daemon :compose:app:jacocoDebugUnitTestReport :compose:app:jacocoReleaseUnitTestReport
+      - name: Upload SonarQube JVM coverage artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sonar-coverage-android-${{ github.run_id }}-${{ github.run_attempt }}
+          path: screenshare/android/kotlin/app/build/reports/jacoco/**/*.xml
+          if-no-files-found: error
+          retention-days: 14
       - name: Save downloaded Gradle dependencies on main
         if: >-
           steps.gradle-cache.outputs.cache-hit != 'true' &&

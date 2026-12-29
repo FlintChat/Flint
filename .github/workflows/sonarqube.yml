@@ -217,6 +217,7 @@ jobs:
           set -euo pipefail
           api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
           auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+          deadline=$((SECONDS + 2100))
 
           resolve_artifact() {
             local workflow_name="$1"

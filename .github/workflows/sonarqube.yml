@@ -215,14 +215,19 @@ jobs:
           report = Path('.sonar/backend-coverage.xml')
           tree = ET.parse(report)
           changed = 0
+          normalized_sources = 0
           for class_node in tree.getroot().iter('class'):
               filename = class_node.get('filename', '')
               if filename.startswith('src/'):
                   class_node.set('filename', f'server/{filename}')
                   changed += 1
-          if changed:
+          for source_node in tree.getroot().iter('source'):
+              if (source_node.text or '').strip() == '/app':
+                  source_node.text = '.'
+                  normalized_sources += 1
+          if changed or normalized_sources:
               tree.write(report, encoding='utf-8', xml_declaration=True)
-          print(f'Normalized {changed} backend coverage paths for the repository root.')
+          print(f'Normalized {changed} backend coverage paths and {normalized_sources} report source roots.')
           PY
           echo 'Backend coverage imported from the matching CI artifact.'
 

@@ -24,7 +24,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 futures-util = "0.3"
 zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
 tar = "=0.4.47"
-zstd = "0.13"
+zstd = "0.14"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_System_SystemInformation", "Win32_Foundation", "Win32_System_Registry", "Win32_Security", "Win32_Storage_FileSystem"] }

@@ -305,7 +305,10 @@ jobs:
         if: needs.gate.outputs.windows == 'true'
         env:
           FLINT_WINDOWS_CERT_ROTATION_ACCEPTED: ${{ vars.FLINT_WINDOWS_CERT_ROTATION_ACCEPTED }}
-        run: test "${FLINT_WINDOWS_CERT_ROTATION_ACCEPTED:-false}" = "true"
+        run: |
+          python3 .github/scripts/windows_certificate_transition.py \
+            --windows "${{ needs.gate.outputs.windows }}" \
+            --accepted "${FLINT_WINDOWS_CERT_ROTATION_ACCEPTED:-}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}

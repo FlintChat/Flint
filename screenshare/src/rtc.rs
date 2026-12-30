@@ -1192,7 +1192,7 @@ impl Rtc {
                     command
                         .args(["-f", "lavfi", "-i"])
                         .arg(format!(
-                            "ddagrab=output_idx={output_idx}:framerate={fps}:video_size={}x{}:draw_mouse=1:dup_frames=0",
+                            "ddagrab=output_idx={output_idx}:framerate={fps}:video_size={}x{}:draw_mouse=1:dup_frames=1",
                             rect.width, rect.height
                         ));
                 } else {

@@ -50,6 +50,10 @@ async fn initial_capture_frame<R: tokio::io::AsyncRead + Unpin>(
     }
 }
 
+fn ddagrab_input(output_idx: usize, fps: u64, width: u32, height: u32) -> String {
+    format!("ddagrab=output_idx={output_idx}:framerate={fps}:video_size={width}x{height}:draw_mouse=1:dup_frames=1")
+}
+
 fn capture_video_filter(width: u32, height: u32, download_gpu_frame: bool) -> String {
     let software = format!(
         "scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
@@ -1191,10 +1195,7 @@ impl Rtc {
                     capture_filter = capture_video_filter(width, height, true);
                     command
                         .args(["-f", "lavfi", "-i"])
-                        .arg(format!(
-                            "ddagrab=output_idx={output_idx}:framerate={fps}:video_size={}x{}:draw_mouse=1:dup_frames=1",
-                            rect.width, rect.height
-                        ));
+                        .arg(ddagrab_input(output_idx, fps, rect.width, rect.height));
                 } else {
                     command
                         .args(["-f", "gdigrab", "-framerate"])
@@ -1943,6 +1944,7 @@ mod capture_start_tests {
         assert!(ddagrab.starts_with("hwdownload,format=bgra,scale="));
         assert!(!gdigrab.contains("hwdownload"));
         assert!(ddagrab.find("hwdownload").unwrap() < ddagrab.find("scale=").unwrap());
+        assert_eq!(ddagrab_input(0, 5, 1920, 1080), "ddagrab=output_idx=0:framerate=5:video_size=1920x1080:draw_mouse=1:dup_frames=1");
     }
     #[tokio::test]
     async fn capture_requires_a_complete_frame_and_honors_cancellation() {

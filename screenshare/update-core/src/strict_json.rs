@@ -51,3 +51,36 @@ impl<'de> Deserialize<'de> for StrictJson {
         d.deserialize_any(StrictVisitor)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::StrictJson;
+
+    #[test]
+    fn rejects_duplicate_members_at_any_nesting_level() {
+        for input in [
+            r#"{"key":1,"key":2}"#,
+            r#"{"outer":{"key":1,"key":2}}"#,
+            r#"[{"key":1,"key":2}]"#,
+        ] {
+            assert!(serde_json::from_str::<StrictJson>(input).is_err());
+        }
+    }
+
+    #[test]
+    fn accepts_json_values_without_duplicate_members() {
+        let parsed: StrictJson =
+            serde_json::from_slice(br#"{"enabled":true,"count":3,"items":[null,"ok"]}"#).unwrap();
+        assert_eq!(parsed.0["enabled"], true);
+        assert_eq!(parsed.0["count"], 3);
+        assert_eq!(parsed.0["items"][1], "ok");
+    }
+
+    #[test]
+    fn rejects_floating_point_numbers_in_signed_payloads() {
+        let error = serde_json::from_slice::<StrictJson>(br#"{"ratio":1.5}"#)
+            .err()
+            .expect("floating point payloads must be rejected");
+        assert!(error.to_string().contains("floating point"));
+    }
+}

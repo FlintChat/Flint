@@ -30,6 +30,13 @@ class MessageLinksTest {
         assertEquals(0, result.getLinkAnnotations(0, result.length).orEmpty().size)
         assertTrue(opened.isEmpty())
     }
-}
 
+    @Test
+    fun linkedMessageLeavesPlainTextWithoutUrlUnannotated() {
+        val result = linkedMessage("No links here", color) { error("not opened") }
+        assertEquals("No links here", result.text)
+        assertTrue(result.getLinkAnnotations(0, result.length).isNullOrEmpty())
+    }
+
+}
 

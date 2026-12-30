@@ -1125,6 +1125,7 @@ impl Rtc {
         let fps = settings.frame_rate.clamp(1, 120);
         #[cfg(target_os = "linux")]
         let mut recorder_guard = None;
+        let mut capture_filter = format!("scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
         let command = {
         let mut command = crate::process::command("ffmpeg");
         command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
@@ -1173,6 +1174,10 @@ impl Rtc {
                         .position(|source| source.id == settings.device)
                         .unwrap_or(0);
                     let rect = geometry.unwrap();
+                    // ddagrab outputs a GPU-backed d3d11 frame. Download it before
+                    // the software scale filter, otherwise FFmpeg fails with
+                    // "Function not implemented" and no first frame is produced.
+                    capture_filter = format!("hwdownload,format=bgra,{capture_filter}");
                     command
                         .args(["-f", "lavfi", "-i"])
                         .arg(format!(
@@ -1245,7 +1250,7 @@ impl Rtc {
         if !settings.camera {
             command.args(["-fps_mode", "passthrough"]);
         }
-        command.arg("-vf").arg(format!("scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2")).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+        command.arg("-vf").arg(&capture_filter).args(["-an","-pix_fmt","yuv420p","-f","rawvideo","pipe:1"]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
         #[cfg(target_os = "linux")]
         if let Some(ref sources) = wayland_selected {
             let (direct_command, guard) = crate::wayland_direct::command(sources, width, height, fps)?;

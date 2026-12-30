@@ -641,9 +641,9 @@ mod tests {
         for reply in [
             serde_json::json!({"status":"downloaded"}),
             serde_json::json!({"status":"downloaded","version":"0.3.0"}),
-            serde_json::json!({"status":"downloaded","version":"not-semver","stage":uuid::Uuid::new_v4()}),
+            serde_json::json!({"status":"downloaded","version":"not-semver","stage":uuid::Uuid::from_u128(0x1234567890abcdef1234567890abcdef)}),
             serde_json::json!({"status":"downloaded","version":"0.3.0","stage":"not-a-uuid"}),
-            serde_json::json!({"status":"downloaded","version":"0.3.0","stage":uuid::Uuid::new_v4(),"rollback":"not-a-uuid"}),
+            serde_json::json!({"status":"downloaded","version":"0.3.0","stage":uuid::Uuid::from_u128(0x1234567890abcdef1234567890abcdef),"rollback":"not-a-uuid"}),
         ] {
             assert!(
                 checked_reply(&reply, "0.2.0").is_err(),
@@ -657,7 +657,7 @@ mod tests {
         let reply = serde_json::json!({
             "status":"downloaded",
             "version":"0.3.0",
-            "stage":uuid::Uuid::new_v4()
+            "stage":uuid::Uuid::from_u128(0x1234567890abcdef1234567890abcdef)
         });
         assert!(checked_reply(&reply, "development-build").is_err());
     }
@@ -678,7 +678,7 @@ mod tests {
         assert_eq!(selected.unwrap().id, stage.id);
 
         let mut actions = Vec::new();
-        let latest_id = uuid::Uuid::new_v4();
+        let latest_id = uuid::Uuid::from_u128(0xfedcba0987654321fedcba0987654321);
         let (result, selected) = latest_stage("0.2.0", Some(stage), |action| {
             actions.push(action);
             Ok(match action {
@@ -711,7 +711,7 @@ mod tests {
             id: uuid::Uuid::new_v4(),
             rollback: Some(uuid::Uuid::new_v4()),
         };
-        let latest_id = uuid::Uuid::new_v4();
+        let latest_id = uuid::Uuid::from_u128(0xfedcba0987654321fedcba0987654321);
         let mut actions = Vec::new();
         let (_, selected) = latest_stage("0.2.0", Some(old.clone()), |action| {
             actions.push(action.to_string());

@@ -325,6 +325,7 @@ jobs:
               --source-root screenshare/android/kotlin/app/src/main \
               "${reports[@]}"
           fi
+||||||| parent of d75b30d9 (fix(sonar): prune external JaCoCo classes before import)
       - name: Import backend coverage
         shell: bash
         run: |

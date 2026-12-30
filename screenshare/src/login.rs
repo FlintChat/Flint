@@ -451,6 +451,42 @@ pub fn setup_with_backend(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_validation_rejects_missing_identifier_or_password() {
+        assert!(validate("alice", "secret").is_ok());
+        for (identifier, password) in [("", "secret"), ("   ", "secret"), ("alice", "")] {
+            assert!(validate(identifier, password).is_err());
+        }
+    }
+
+    #[test]
+    fn save_preferences_persists_only_a_session_when_remember_is_enabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("nested/login.json");
+        save_preferences(&path, true, "alice", Some("opaque-session-marker")).unwrap();
+
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["remember"], true);
+        assert_eq!(saved["identifier"], "alice");
+        assert_eq!(saved["session"], "opaque-session-marker");
+        assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn save_preferences_clears_identifier_and_session_when_remember_is_disabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("login.json");
+        save_preferences(&path, false, "alice", Some("opaque-session-marker")).unwrap();
+
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["remember"], false);
+        assert_eq!(saved["identifier"], "");
+        assert!(saved["session"].is_null());
+    }
+
     #[test]
     fn registration_validates_username_and_password() {
         assert!(validate_registration("blender", "password").is_ok());

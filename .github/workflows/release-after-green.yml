@@ -114,7 +114,7 @@ jobs:
         shell: pwsh
         env:
           FLINT_RUNTIME_DIRECTORY: ${{ vars.FLINT_WINDOWS_RUNTIME_DIRECTORY }}
-          SIGNING_CERTIFICATE_THUMBPRINT: 2A249F8D5F61A1D1044DFEFF062749295B651F16
+          SIGNING_CERTIFICATE_THUMBPRINT: 3D7149FD66EA7AE23FA2EFFFC65DD20708064832
         run: |
           $ErrorActionPreference = 'Stop'
           $output = Join-Path $env:RUNNER_TEMP "flint-release-$env:GITHUB_RUN_ID"
@@ -301,6 +301,14 @@ jobs:
     environment: release-publishing
     timeout-minutes: 20
     steps:
+      - name: Require accepted Windows certificate transition
+        if: needs.gate.outputs.windows == 'true'
+        env:
+          FLINT_WINDOWS_CERT_ROTATION_ACCEPTED: ${{ vars.FLINT_WINDOWS_CERT_ROTATION_ACCEPTED }}
+        run: |
+          python3 .github/scripts/windows_certificate_transition.py \
+            --windows "${{ needs.gate.outputs.windows }}" \
+            --accepted "${FLINT_WINDOWS_CERT_ROTATION_ACCEPTED:-}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}

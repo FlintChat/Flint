@@ -101,5 +101,25 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn("--sha \"$sha\"", workflow)
 
 
+    def test_windows_certificate_transition_gate(self):
+        transition_path = ROOT / ".github/scripts/windows_certificate_transition.py"
+        transition_spec = importlib.util.spec_from_file_location("windows_certificate_transition", transition_path)
+        transition = importlib.util.module_from_spec(transition_spec)
+        assert transition_spec.loader
+        transition_spec.loader.exec_module(transition)
+        self.assertFalse(transition.windows_transition_allows_publish(True, None))
+        self.assertFalse(transition.windows_transition_allows_publish(True, "false"))
+        self.assertTrue(transition.windows_transition_allows_publish(True, "true"))
+        self.assertTrue(transition.windows_transition_allows_publish(False, None))
+
+    def test_windows_transition_gate_precedes_publish_steps(self):
+        workflow = (ROOT / ".github/workflows/release-after-green.yml").read_text(encoding="utf-8")
+        gate = workflow.index("windows_certificate_transition.py")
+        android_publish = workflow.index("Publish Android over restricted SSH")
+        windows_publish = workflow.index("Publish with the pre-installed least-privilege command")
+        self.assertLess(gate, android_publish)
+        self.assertLess(gate, windows_publish)
+
+
 if __name__ == "__main__":
     unittest.main()

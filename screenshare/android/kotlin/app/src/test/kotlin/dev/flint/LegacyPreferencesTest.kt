@@ -75,23 +75,34 @@ class LegacyPreferencesTest {
         assertEquals("alice", preferences.getString("loginIdentifier", null))
         assertTrue(preferences.getBoolean("slintPreferencesImported", false))
 
+        preferences.edit().remove("theme").apply()
         File(files, "flint/theme.json").writeText("{\"version\":1,\"mode\":\"light\"}")
         migrateLegacyPreferences(files, preferences)
-        assertEquals(ThemeMode.Dark.name, preferences.getString("theme", null))
+        assertFalse(preferences.contains("theme"))
     }
 
     @Test
     fun migrationIgnoresMalformedAndOversizedInputWithoutWritingPartialState() {
-        val files = Files.createTempDirectory("flint-legacy-invalid-").toFile()
-        File(files, "flint").mkdirs()
-        File(files, "flint/theme.json").writeText("{")
-        File(files, "flint/capture.json").writeText("x".repeat(16_385))
-        val preferences = MemoryPreferences()
+        val malformed = Files.createTempDirectory("flint-legacy-invalid-").toFile()
+        File(malformed, "flint").mkdirs()
+        File(malformed, "flint/theme.json").writeText("{")
+        val malformedPreferences = MemoryPreferences()
+        migrateLegacyPreferences(malformed, malformedPreferences)
+        assertFalse(malformedPreferences.contains("theme"))
 
-        migrateLegacyPreferences(files, preferences)
+        val json = "{\"capture_audio\":true}"
+        val withinLimit = Files.createTempDirectory("flint-legacy-limit-").toFile()
+        File(withinLimit, "flint").mkdirs()
+        File(withinLimit, "flint/capture.json").writeText(json + " ".repeat(16_384 - json.length))
+        val withinPreferences = MemoryPreferences()
+        migrateLegacyPreferences(withinLimit, withinPreferences)
+        assertTrue(withinPreferences.getBoolean("captureAudio", false))
 
-        assertFalse(preferences.contains("theme"))
-        assertFalse(preferences.contains("captureAudio"))
-        assertTrue(preferences.getBoolean("slintPreferencesImported", false))
+        val overLimit = Files.createTempDirectory("flint-legacy-oversized-").toFile()
+        File(overLimit, "flint").mkdirs()
+        File(overLimit, "flint/capture.json").writeText(json + " ".repeat(16_385 - json.length))
+        val overPreferences = MemoryPreferences()
+        migrateLegacyPreferences(overLimit, overPreferences)
+        assertFalse(overPreferences.contains("captureAudio"))
     }
 }

@@ -316,11 +316,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/sonar_coverage_helpers.py prune-jacoco \
-            --source-root screenshare/android/kotlin/app/src/main/kotlin \
-            --source-root screenshare/android/kotlin/app/src/main/java \
-            --source-root screenshare/android/kotlin/app/src/main \
-            .sonar/jacoco/*.xml
+          shopt -s nullglob
+          reports=(.sonar/jacoco/*.xml)
+          if [ "${#reports[@]}" -gt 0 ]; then
+            python3 scripts/sonar_coverage_helpers.py prune-jacoco \
+              --source-root screenshare/android/kotlin/app/src/main/kotlin \
+              --source-root screenshare/android/kotlin/app/src/main/java \
+              --source-root screenshare/android/kotlin/app/src/main \
+              "${reports[@]}"
+          fi
       - name: Import backend coverage
         shell: bash
         run: |

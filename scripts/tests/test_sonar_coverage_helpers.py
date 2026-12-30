@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-from scripts.sonar_coverage_helpers import filter_compile_commands, prune_jacoco_report
+from scripts.sonar_coverage_helpers import filter_compile_commands, prune_jacoco_report, prune_jacoco_reports
 
 
 class SonarCoverageHelperTests(unittest.TestCase):
@@ -16,6 +16,9 @@ class SonarCoverageHelperTests(unittest.TestCase):
     def test_compile_database_rejects_internal_only_database(self):
         with self.assertRaises(ValueError):
             filter_compile_commands([{"arguments": ["clang", "-cc1"]}])
+
+    def test_empty_jacoco_report_set_is_a_noop(self):
+        self.assertEqual(prune_jacoco_reports([], [Path("screenshare/android/kotlin/app/src/main")]), set())
 
     def test_jacoco_pruner_preserves_local_nested_classes_and_counters(self):
         with tempfile.TemporaryDirectory() as tmp:

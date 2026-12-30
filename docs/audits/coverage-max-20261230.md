@@ -46,3 +46,4 @@ The scanner imported Python Cobertura, two JaCoCo XML reports, Rust LCOV, and th
 
 After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.
 
+

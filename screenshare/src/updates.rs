@@ -601,6 +601,101 @@ pub fn recover_before_startup(args: &[String]) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helper_error_only_exposes_bounded_json_messages() {
+        assert_eq!(
+            helper_error(br#"{"message":"signature rejected"}"#),
+            "signature rejected"
+        );
+        assert_eq!(
+            helper_error(br#"{"message":7}"#),
+            "The signed update could not be verified or installed."
+        );
+        assert_eq!(
+            helper_error(&serde_json::to_vec(&serde_json::json!({"message": "x".repeat(1025)})).unwrap()),
+            "The signed update could not be verified or installed."
+        );
+        assert_eq!(
+            helper_error(b"not-json"),
+            "The signed update could not be verified or installed."
+        );
+    }
+
+    #[test]
+    fn checked_reply_maps_terminal_statuses_and_rejects_unknown_statuses() {
+        let (result, stage) =
+            checked_reply(&serde_json::json!({"status":"up-to-date"}), "0.2.0").unwrap();
+        assert_eq!(result, CheckResult::Current);
+        assert!(stage.is_none());
+
+        for status in ["incompatible", "source-unavailable", "unexpected"] {
+            let error = match checked_reply(&serde_json::json!({"status": status}), "0.2.0") {
+                Ok(_) => panic!("untrusted status must fail closed"),
+                Err(error) => error,
+            };
+            assert!(!error.is_empty());
+        }
+    }
+
+    #[test]
+    fn checked_reply_rejects_malformed_download_metadata() {
+        for reply in [
+            serde_json::json!({"status":"downloaded"}),
+            serde_json::json!({"status":"downloaded","version":"0.3.0"}),
+            serde_json::json!({"status":"downloaded","version":"not-semver","stage":uuid::Uuid::from_u128(0x1234567890abcdef1234567890abcdef)}),
+            serde_json::json!({"status":"downloaded","version":"0.3.0","stage":"not-a-uuid"}),
+            serde_json::json!({"status":"downloaded","version":"0.3.0","stage":uuid::Uuid::from_u128(0x1234567890abcdef1234567890abcdef),"rollback":"not-a-uuid"}),
+        ] {
+            assert!(
+                checked_reply(&reply, "0.2.0").is_err(),
+                "malformed reply: {reply}"
+            );
+        }
+    }
+
+    #[test]
+    fn checked_reply_requires_a_valid_installed_semver() {
+        let reply = serde_json::json!({
+            "status":"downloaded",
+            "version":"0.3.0",
+            "stage":uuid::Uuid::from_u128(0x1234567890abcdef1234567890abcdef)
+        });
+        assert!(checked_reply(&reply, "development-build").is_err());
+    }
+
+    #[test]
+    fn latest_stage_reuses_only_an_exactly_matching_verified_release() {
+        let stage = Stage {
+            version: "0.2.8".into(),
+            id: uuid::Uuid::new_v4(),
+            rollback: Some(uuid::Uuid::new_v4()),
+        };
+        let (result, selected) = latest_stage("0.2.0", Some(stage.clone()), |action| {
+            assert_eq!(action, "check");
+            Ok(serde_json::json!({"status":"available","version":"0.2.8"}))
+        })
+        .unwrap();
+        assert_eq!(result, CheckResult::Available("0.2.8".into()));
+        assert_eq!(selected.unwrap().id, stage.id);
+
+        let mut actions = Vec::new();
+        let latest_id = uuid::Uuid::from_u128(0xfedcba0987654321fedcba0987654321);
+        let (result, selected) = latest_stage("0.2.0", Some(stage), |action| {
+            actions.push(action.to_string());
+            Ok(match action {
+                "check" => serde_json::json!({"status":"available","version":"0.2.9"}),
+                "download" => {
+                    serde_json::json!({"status":"downloaded","version":"0.2.9","stage":latest_id})
+                }
+                _ => panic!("unexpected helper action"),
+            })
+        })
+        .unwrap();
+        assert_eq!(actions, ["check", "download"]);
+        assert_eq!(result, CheckResult::Available("0.2.9".into()));
+        assert_eq!(selected.unwrap().id, latest_id);
+    }
     #[test]
     fn rejects_unstaged_available_and_downgraded_replies() {
         for reply in [
@@ -618,7 +713,7 @@ mod tests {
             id: uuid::Uuid::new_v4(),
             rollback: Some(uuid::Uuid::new_v4()),
         };
-        let latest_id = uuid::Uuid::new_v4();
+        let latest_id = uuid::Uuid::from_u128(0xfedcba0987654321fedcba0987654321);
         let mut actions = Vec::new();
         let (_, selected) = latest_stage("0.2.0", Some(old.clone()), |action| {
             actions.push(action.to_string());

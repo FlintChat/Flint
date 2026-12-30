@@ -48,4 +48,3 @@ class AttachmentPropertiesTest {
         assertTrue(attachment("clip.mkv#fragment", "video/x-matroska").video)
     }
 }
-

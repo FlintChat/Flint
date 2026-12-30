@@ -1,0 +1,41 @@
+# Coverage expansion checkpoint — 2026-12-30
+
+## Scope and baseline
+
+This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c` and records the first follow-up coverage iteration. It does not claim a GitHub Actions or SonarQube result until the branch is pushed and the exact SHA is analyzed.
+
+The preceding verified main baseline was 54.2% overall SonarQube coverage. Component measurements were Python 95.58% line / 88.10% branch, Rust 62.64% line with branch data unavailable in the LCOV, Android JVM about 24.5% line / 22.5% branch, and C++ 93.75% line in the native file-drop report.
+
+## Changes in this iteration
+
+- Added Android instrumentation tests for `CaptureFence`, `FramePool`, RGBA row flipping, audio-processing settings, microphone dynamics, and high-pass reset behavior.
+- Added Android preference migration edge tests for invalid JSON, clamping, and invalid palettes.
+- Added JVM tests for notification preview/filter decisions and safe message-link parsing, including malformed authorities, credentials, control characters, and ordinary text.
+- Added Rust tests for updater validation, strict signed JSON parsing, network model boundaries, and fingerprint chunk boundaries.
+- Fixed RAM playback FFmpeg protocol configuration by allowing the explicit `pipe:0` input. The real decoder test is no longer skipped in the LLVM coverage job.
+
+No production code was changed to hide untested paths, and no coverage report was synthesized.
+
+## Local validation on Windows
+
+| Command | Result | Evidence and limitation |
+|---|---|---|
+| `gradlew.bat --no-daemon :compose:app:testDebugUnitTest` | PASS | 25 actionable tasks, `BUILD SUCCESSFUL` |
+| `gradlew.bat --no-daemon :compose:app:compileDebugAndroidTestKotlin` | PASS | 27 actionable tasks, instrumentation APK test sources compile |
+| `gradlew.bat --no-daemon :compose:app:jacocoDebugUnitTestReport` | PASS | Report at `screenshare/android/kotlin/app/build/reports/jacoco/jacocoDebugUnitTestReport/jacocoDebugUnitTestReport.xml` |
+| `cargo test --manifest-path screenshare/update-core/Cargo.toml --lib` | PASS | 14 tests passed |
+| `cargo test` for the full `screenshare` crate | NOT RUN to completion | Existing Windows `webrtc-sys` build fails before tests because `absl/strings/internal/str_format/constexpr_parser.h` is unavailable |
+| `cargo llvm-cov` locally | NOT RUN | `cargo-llvm-cov` is not installed on this Windows checkout; the Linux CI job remains authoritative |
+| `:compose:app:connectedDebugAndroidTest` | NOT RUN | No connected emulator/device (`adb devices` empty) |
+
+The local JaCoCo report after the added JVM tests measures 24.81% line and 23.29% branch coverage for the debug unit-test variant. This is a local report for the exact checkout and is not the aggregate SonarQube value.
+
+## Quality safeguards
+
+- Existing Secretless OIDC, `Sonar way`, CodeQL, CodeRabbit, GitGuardian, Dependabot, and coverage artifact SHA checks remain unchanged.
+- The Rust LLVM workflow now runs the RAM playback decoder test. CI must still confirm that the Linux instrumented test passes with the corrected whitelist.
+- Android instrumentation execution requires a configured emulator or physical device and remains a separate CI/platform signal.
+
+## Next verification
+
+After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.

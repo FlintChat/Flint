@@ -50,6 +50,17 @@ async fn initial_capture_frame<R: tokio::io::AsyncRead + Unpin>(
     }
 }
 
+fn capture_video_filter(width: u32, height: u32, download_gpu_frame: bool) -> String {
+    let software = format!(
+        "scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+    );
+    if download_gpu_frame {
+        format!("hwdownload,format=bgra,{software}")
+    } else {
+        software
+    }
+}
+
 fn supported_video_frame_size(width: u32, height: u32) -> bool {
     width > 0 && height > 0 && width <= 4096 && height <= 4096
         && u64::from(width) * u64::from(height) <= 4096 * 2160
@@ -1125,7 +1136,7 @@ impl Rtc {
         let fps = settings.frame_rate.clamp(1, 120);
         #[cfg(target_os = "linux")]
         let mut recorder_guard = None;
-        let mut capture_filter = format!("scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+        let mut capture_filter = capture_video_filter(width, height, false);
         let command = {
         let mut command = crate::process::command("ffmpeg");
         command.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
@@ -1177,7 +1188,7 @@ impl Rtc {
                     // ddagrab outputs a GPU-backed d3d11 frame. Download it before
                     // the software scale filter, otherwise FFmpeg fails with
                     // "Function not implemented" and no first frame is produced.
-                    capture_filter = format!("hwdownload,format=bgra,{capture_filter}");
+                    capture_filter = capture_video_filter(width, height, true);
                     command
                         .args(["-f", "lavfi", "-i"])
                         .arg(format!(
@@ -1924,6 +1935,15 @@ mod color_frame_tests {
 #[cfg(test)]
 mod capture_start_tests {
     use super::*;
+
+    #[test]
+    fn ddagrab_filter_downloads_gpu_frames_before_scaling() {
+        let ddagrab = capture_video_filter(1920, 1080, true);
+        let gdigrab = capture_video_filter(1920, 1080, false);
+        assert!(ddagrab.starts_with("hwdownload,format=bgra,scale="));
+        assert!(!gdigrab.contains("hwdownload"));
+        assert!(ddagrab.find("hwdownload").unwrap() < ddagrab.find("scale=").unwrap());
+    }
     #[tokio::test]
     async fn capture_requires_a_complete_frame_and_honors_cancellation() {
         let cancel = tokio_util::sync::CancellationToken::new();

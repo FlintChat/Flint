@@ -613,7 +613,7 @@ mod tests {
             "The signed update could not be verified or installed."
         );
         assert_eq!(
-            helper_error(&serde_json::json!({"message": "x".repeat(1025)}).to_vec()),
+            helper_error(&serde_json::to_vec(&serde_json::json!({"message": "x".repeat(1025)})).unwrap()),
             "The signed update could not be verified or installed."
         );
         assert_eq!(
@@ -630,8 +630,10 @@ mod tests {
         assert!(stage.is_none());
 
         for status in ["incompatible", "source-unavailable", "unexpected"] {
-            let error = checked_reply(&serde_json::json!({"status": status}), "0.2.0")
-                .expect_err("untrusted status must fail closed");
+            let error = match checked_reply(&serde_json::json!({"status": status}), "0.2.0") {
+                Ok(_) => panic!("untrusted status must fail closed"),
+                Err(error) => error,
+            };
             assert!(!error.is_empty());
         }
     }
@@ -680,7 +682,7 @@ mod tests {
         let mut actions = Vec::new();
         let latest_id = uuid::Uuid::from_u128(0xfedcba0987654321fedcba0987654321);
         let (result, selected) = latest_stage("0.2.0", Some(stage), |action| {
-            actions.push(action);
+            actions.push(action.to_string());
             Ok(match action {
                 "check" => serde_json::json!({"status":"available","version":"0.2.9"}),
                 "download" => {

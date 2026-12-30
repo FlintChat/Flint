@@ -118,5 +118,3 @@ class AndroidPlatformCoreTest {
         assertEquals(32, dynamics.gains(0.0, 32, 16_000, settings).size)
     }
 }
-
-

@@ -53,5 +53,3 @@ class MessageNotifierTest {
         assertFalse(event(occurred = "2026-12-29T23:54:59Z").shouldNotify("me", null, now))
     }
 }
-
-

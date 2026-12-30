@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c` and records the follow-up coverage iteration. The final verification commit is `4d3c6517a97d835a2267c8cf7bf4f6c84f9ad1e6`.
+This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c` and records the follow-up coverage iteration. The final verification commit is `d68a0c6250a01981731d8431a686e5b3bab25824`.
 
 The preceding verified main baseline was 54.2% overall SonarQube coverage. Component measurements were Python 95.58% line / 88.10% branch, Rust 62.64% line with branch data unavailable in the LCOV, Android JVM about 24.5% line / 22.5% branch, and C++ 93.75% line in the native file-drop report.
 
@@ -45,6 +45,7 @@ The scanner imported Python Cobertura, two JaCoCo XML reports, Rust LCOV, and th
 ## Next verification
 
 After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.
+
 
 
 

@@ -301,6 +301,11 @@ jobs:
     environment: release-publishing
     timeout-minutes: 20
     steps:
+      - name: Require accepted Windows certificate transition
+        if: needs.gate.outputs.windows == 'true'
+        env:
+          FLINT_WINDOWS_CERT_ROTATION_ACCEPTED: ${{ vars.FLINT_WINDOWS_CERT_ROTATION_ACCEPTED }}
+        run: test "${FLINT_WINDOWS_CERT_ROTATION_ACCEPTED:-false}" = "true"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}

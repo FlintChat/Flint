@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c`. The latest pushed branch SHA is `dba379a32cdfc721178132150b3b7f864c4bf8df`. and records the first follow-up coverage iteration. It does not claim a GitHub Actions or SonarQube result until the branch is pushed and the exact SHA is analyzed.
+This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c` and records the follow-up coverage iteration. The final verification commit is `4d3c6517a97d835a2267c8cf7bf4f6c84f9ad1e6`.
 
 The preceding verified main baseline was 54.2% overall SonarQube coverage. Component measurements were Python 95.58% line / 88.10% branch, Rust 62.64% line with branch data unavailable in the LCOV, Android JVM about 24.5% line / 22.5% branch, and C++ 93.75% line in the native file-drop report.
 
@@ -30,6 +30,12 @@ No production code was changed to hide untested paths, and no coverage report wa
 
 The local JaCoCo report after the added JVM tests measures 24.81% line and 23.42% branch coverage for the debug unit-test variant. This is a local report for the exact checkout and is not the aggregate SonarQube value.
 
+## SonarQube and CI verification
+
+The verified PR scan reports Quality Gate `OK` on the built-in `Sonar way` gate. The PR component view reports 98.8% new-code coverage, 51.9% aggregate PR coverage, 56.6% line coverage, 23.3% branch coverage, 0 bugs, 0 vulnerabilities, 0 code smells, 0 security hotspots, and 0.0% duplicated new-code lines. The main baseline remains 54.2% overall coverage, 56.8% line coverage, and 38.3% branch coverage.
+
+The scanner imported Python Cobertura, two JaCoCo XML reports, Rust LCOV, and the C++ native report. Seven JaCoCo classes were not found in the analyzed source tree because the aggregate report contains classes from multiple modules. This is reported by the scanner and is not treated as full coverage for those classes.
+
 ## Quality safeguards
 
 - Existing Secretless OIDC, `Sonar way`, CodeQL, CodeRabbit, GitGuardian, Dependabot, and coverage artifact SHA checks remain unchanged.
@@ -39,7 +45,4 @@ The local JaCoCo report after the added JVM tests measures 24.81% line and 23.42
 ## Next verification
 
 After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.
-
-
-
 

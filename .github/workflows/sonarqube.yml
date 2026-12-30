@@ -21,7 +21,7 @@ on:
       - 'server/pyproject.toml'
       - 'server/uv.lock'
   pull_request:
-    branches: [main]
+    branches: [main, chore/sonarqube-secretless-20261229]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'sonar-project.properties'
@@ -58,6 +58,7 @@ jobs:
     timeout-minutes: 45
     env:
       ANALYSIS_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
     permissions:
       contents: read
       actions: read
@@ -141,6 +142,7 @@ jobs:
           mkdir -p .sonar
           api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
           auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+          deadline=$((SECONDS + 2100))
           run_id=''
           run_status=''
           run_conclusion=''
@@ -206,6 +208,110 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/backend-verification
 
+      - name: Locate matching Android and ScreenShare coverage artifacts
+        id: language-coverage
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
+          deadline=$((SECONDS + 2100))
+
+          resolve_artifact() {
+            local workflow_name="$1"
+            local artifact_prefix="$2"
+            local output_prefix="$3"
+            local run_id=''
+            local run_status=''
+            local run_conclusion=''
+            local runs
+            for _ in $(seq 1 6); do
+              if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+                "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
+                echo "${workflow_name} API lookup failed. Coverage will be unavailable."
+                return 0
+              fi
+              run_id="$(jq -r --arg name "$workflow_name" \
+                '.workflow_runs | map(select(.name == $name)) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
+              if [ -n "${run_id}" ]; then break; fi
+              if (( SECONDS >= deadline )); then return 0; fi
+              sleep 10
+            done
+            if [ -z "${run_id}" ]; then
+              echo "No ${workflow_name} workflow was triggered for ${ANALYSIS_SHA}."
+              return 0
+            fi
+            for _ in $(seq 1 120); do
+              local run
+              if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
+                echo "${workflow_name} status lookup failed. Coverage will be unavailable."
+                return 0
+              fi
+              run_status="$(jq -r '.status' <<<"${run}")"
+              run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
+              if [ "${run_status}" = completed ]; then break; fi
+              if (( SECONDS >= deadline )); then return 0; fi
+              sleep 15
+            done
+            if [ "${run_status}" != completed ] || [ "${run_conclusion}" != success ]; then
+              echo "${workflow_name} run ${run_id} did not finish successfully."
+              return 0
+            fi
+            local artifacts artifact_name
+            if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
+              "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
+              echo "${workflow_name} artifact lookup failed. Coverage will be unavailable."
+              return 0
+            fi
+            artifact_name="$(jq -r --arg prefix "$artifact_prefix" \
+              '.artifacts | map(select(.expired == false and (.name | startswith($prefix)))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
+            if [ -z "${artifact_name}" ]; then
+              echo "${workflow_name} has no unexpired ${artifact_prefix} artifact."
+              return 0
+            fi
+            echo "${output_prefix}_run_id=${run_id}" >> "${GITHUB_OUTPUT}"
+            echo "${output_prefix}_artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
+          }
+
+          resolve_artifact Android sonar-coverage-android android
+          resolve_artifact ScreenShare sonar-coverage-screenshare screenshare
+
+      - name: Download Android coverage artifact
+        if: steps.language-coverage.outputs.android_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          name: ${{ steps.language-coverage.outputs.android_artifact_name }}
+          run-id: ${{ steps.language-coverage.outputs.android_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/android-coverage
+
+      - name: Download ScreenShare coverage artifact
+        if: steps.language-coverage.outputs.screenshare_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          name: ${{ steps.language-coverage.outputs.screenshare_artifact_name }}
+          run-id: ${{ steps.language-coverage.outputs.screenshare_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/screenshare-coverage
+
+      - name: Import JVM, Rust, and C++ coverage artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p .sonar/jacoco
+          find "${RUNNER_TEMP}/android-coverage" -type f -name '*.xml' -exec cp {} .sonar/jacoco/ \; 2>/dev/null || true
+          rust_report="$(find "${RUNNER_TEMP}/screenshare-coverage" -type f -name 'rust-coverage.lcov' -print -quit 2>/dev/null || true)"
+          if [ -n "${rust_report}" ]; then cp "${rust_report}" .sonar/rust-coverage.lcov; fi
+          cpp_report="$(find "${RUNNER_TEMP}/screenshare-coverage" -type f -name 'native-file-drop.llvm-cov.txt' -print -quit 2>/dev/null || true)"
+          if [ -n "${cpp_report}" ]; then cp "${cpp_report}" .sonar/native-file-drop.llvm-cov.txt; fi
+          compile_commands="$(find "${RUNNER_TEMP}/screenshare-coverage" -type f -name 'compile_commands.json' -print -quit 2>/dev/null || true)"
+          if [ -n "${compile_commands}" ]; then cp "${compile_commands}" .sonar/compile_commands.json; fi
+          find .sonar -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
+
       - name: Import backend coverage
         shell: bash
         run: |
@@ -249,20 +355,53 @@ jobs:
           if [ -f .sonar/backend-coverage.xml ]; then
             extra='-Dsonar.python.coverage.reportPaths=.sonar/backend-coverage.xml'
           fi
-          bins=''
+          if [ -f .sonar/rust-coverage.lcov ]; then
+            extra="${extra} -Dsonar.rust.lcov.reportPaths=.sonar/rust-coverage.lcov"
+          fi
+          changed_cpp=false
+          if [ "${GITHUB_EVENT_NAME}" != pull_request ]; then
+            changed_cpp=true
+          else
+            changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
+            if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
+              changed_cpp=true
+            fi
+          fi
+          if [ "${changed_cpp}" = true ] && [ -f .sonar/native-file-drop.llvm-cov.txt ] && [ -f .sonar/compile_commands.json ]; then
+            extra="${extra} -Dsonar.cfamily.compile-commands=.sonar/compile_commands.json"
+            extra="${extra} -Dsonar.cfamily.llvm-cov.reportPath=.sonar/native-file-drop.llvm-cov.txt"
+          fi
+          if [ -n "$(find .sonar/jacoco -type f -name '*.xml' -print -quit)" ]; then
+            extra="${extra} -Dsonar.coverage.jacoco.xmlReportPaths=.sonar/jacoco/**/*.xml"
+          fi
+          main_bins=''
+          test_bins=''
           for variant in debug release debugUnitTest debugAndroidTest; do
             dir="screenshare/android/kotlin/app/build/tmp/kotlin-classes/${variant}"
             if [ -d "${dir}" ]; then
-              bins="${bins}${bins:+,}${dir}"
+              if [[ "${variant}" == debugUnitTest || "${variant}" == debugAndroidTest ]]; then
+                test_bins="${test_bins}${test_bins:+,}${dir}"
+              else
+                main_bins="${main_bins}${main_bins:+,}${dir}"
+              fi
             fi
           done
           while IFS= read -r dir; do
-            bins="${bins}${bins:+,}${dir}"
+            if [[ "${dir}" == *'/debugUnitTest/'* || "${dir}" == *'/debugAndroidTest/'* ]]; then
+              test_bins="${test_bins}${test_bins:+,}${dir}"
+            else
+              main_bins="${main_bins}${main_bins:+,}${dir}"
+            fi
           done < <(find screenshare/android/kotlin/app/build/intermediates/javac \
             -mindepth 3 -maxdepth 3 -type d -name classes -print 2>/dev/null)
-          if [ -n "${bins}" ]; then
-            extra="${extra} -Dsonar.java.binaries=${bins}"
+          java_libraries="$HOME/.gradle/caches/modules-2/files-2.1/**/*.jar"
+          if [ -n "${main_bins}" ]; then
+            extra="${extra} -Dsonar.java.binaries=${main_bins}"
           fi
+          if [ -n "${test_bins}" ]; then
+            extra="${extra} -Dsonar.java.test.binaries=${test_bins}"
+          fi
+          extra="${extra} -Dsonar.java.libraries=${java_libraries} -Dsonar.java.test.libraries=${java_libraries}"
           echo "SONAR_EXTRA_ARGS=${extra}" >> "${GITHUB_ENV}"
 
       # Secretless Analysis exchanges this job's OIDC identity for a short-lived,

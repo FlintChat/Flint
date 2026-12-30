@@ -5,6 +5,8 @@ on:
       - "screenshare/**"
       - ".cargo/**"
       - ".github/workflows/screenshare.yml"
+      - ".github/workflows/sonarqube.yml"
+      - "sonar-project.properties"
       - "Cargo.toml"
       - "Cargo.lock"
   push:
@@ -13,6 +15,8 @@ on:
       - "screenshare/**"
       - ".cargo/**"
       - ".github/workflows/screenshare.yml"
+      - ".github/workflows/sonarqube.yml"
+      - "sonar-project.properties"
       - "Cargo.toml"
       - "Cargo.lock"
   workflow_dispatch:
@@ -175,7 +179,7 @@ jobs:
           echo 'deb [signed-by=/usr/share/keyrings/orbitchat-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
             sudo tee /etc/apt/sources.list.d/orbitchat-llvm.list >/dev/null
           sudo apt-get update
-          sudo apt-get install -y build-essential clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
+          sudo apt-get install -y build-essential bear clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
           clang++-21 --version
       - name: Restore Cargo dependencies
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -205,6 +209,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
+      ANALYSIS_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
       CC: clang-21
       CXX: clang++-21
       QT_QPA_PLATFORM: offscreen
@@ -212,6 +217,8 @@ jobs:
       SDL_VIDEODRIVER: dummy
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.ANALYSIS_SHA }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.23.1
@@ -234,7 +241,7 @@ jobs:
           echo 'deb [signed-by=/usr/share/keyrings/orbitchat-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
             sudo tee /etc/apt/sources.list.d/orbitchat-llvm.list >/dev/null
           sudo apt-get update
-          sudo apt-get install -y build-essential clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
+          sudo apt-get install -y build-essential bear clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
           clang++-21 --version
       # A version bump changes Cargo.lock but leaves most dependencies reusable.
       # PRs only restore. A successful manual run on main seeds the default branch.
@@ -255,7 +262,40 @@ jobs:
       - name: Native Qt file drop (offscreen)
         env:
           ORBITCHAT_EVIDENCE_SUITE: native-file-drop
-        run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/native-file-drop.json -- cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --test native_file_drop -- --ignored
+          FLINT_NATIVE_CXX: clang++-21
+          FLINT_NATIVE_CXXFLAGS: -fprofile-instr-generate=${{ runner.temp }}/native-file-drop.profraw -fcoverage-mapping
+          FLINT_NATIVE_COVERAGE_OBJECT: ${{ runner.temp }}/native-file-drop.so
+        run: |
+          bear --output "$RUNNER_TEMP/compile_commands.json" -- \
+            node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/native-file-drop.json -- \
+            cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --test native_file_drop -- --ignored
+          llvm-profdata-21 merge -sparse "$RUNNER_TEMP/native-file-drop.profraw" -o "$RUNNER_TEMP/native-file-drop.profdata"
+          llvm-cov-21 show "$RUNNER_TEMP/native-file-drop.so" \
+            -instr-profile="$RUNNER_TEMP/native-file-drop.profdata" \
+            --show-branches=count > "$RUNNER_TEMP/native-file-drop.llvm-cov.txt"
+          test -s "$RUNNER_TEMP/native-file-drop.llvm-cov.txt"
+          grep -q 'native_file_drop.cpp' "$RUNNER_TEMP/native-file-drop.llvm-cov.txt"
+      - name: Rust coverage for SonarQube
+        run: |
+          rustup component add llvm-tools-preview --toolchain 1.98.0
+          cargo +1.98.0 install cargo-llvm-cov --locked
+          cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml \
+            --workspace --all-targets --features synthetic-media-tests \
+            --lcov --output-path "$RUNNER_TEMP/rust-coverage.lcov" -- \
+            --test-threads=1 \
+            --skip real_ffmpeg_reads_private_ram_source_without_preview_spool
+          test -s "$RUNNER_TEMP/rust-coverage.lcov"
+          grep -q '^SF:' "$RUNNER_TEMP/rust-coverage.lcov"
+      - name: Upload SonarQube native coverage artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sonar-coverage-screenshare-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/compile_commands.json
+            ${{ runner.temp }}/native-file-drop.llvm-cov.txt
+            ${{ runner.temp }}/rust-coverage.lcov
+          if-no-files-found: error
+          retention-days: 14
       - name: Real Slint headless updater controller
         env:
           ORBITCHAT_EVIDENCE_SUITE: updater-ui

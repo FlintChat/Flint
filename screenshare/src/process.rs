@@ -89,7 +89,10 @@ pub fn playback_command(name: &str, path: &std::path::Path) -> std::process::Com
     let mut cmd = command(name);
     cmd.args([
         "-protocol_whitelist",
-        "http,tcp",
+        // Ram playback is intentionally streamed through the child stdin.
+        // Keep the network protocols required by the private loopback source,
+        // and allow the explicit pipe:0 input used by `playback_input`.
+        "pipe,http,tcp",
         "-format_whitelist",
         PLAYBACK_DEMUXERS,
         "-rw_timeout",

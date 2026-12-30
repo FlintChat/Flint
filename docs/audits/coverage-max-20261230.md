@@ -33,12 +33,13 @@ The local JaCoCo report after the added JVM tests measures 24.81% line and 23.42
 ## Quality safeguards
 
 - Existing Secretless OIDC, `Sonar way`, CodeQL, CodeRabbit, GitGuardian, Dependabot, and coverage artifact SHA checks remain unchanged.
-- The Rust LLVM workflow now runs the RAM playback decoder test. CI must still confirm that the Linux instrumented test passes with the corrected whitelist. The first PR run exposed three test-fixture compile errors in `updates.rs`; they were corrected before the next CI attempt.
+- The Rust LLVM workflow now runs the RAM playback decoder test. CI must still confirm that the Linux instrumented test passes with the corrected whitelist. The first PR run exposed three test-fixture compile errors in `updates.rs`; they were corrected before the next CI attempt. The following run exposed a duplicate deterministic event ID in the new realtime fixture, which was corrected by deriving the fixture ID from the sequence.
 - Android instrumentation execution requires a configured emulator or physical device and remains a separate CI/platform signal.
 
 ## Next verification
 
 After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.
+
 
 
 

@@ -312,6 +312,19 @@ jobs:
           if [ -n "${compile_commands}" ]; then cp "${compile_commands}" .sonar/compile_commands.json; fi
           find .sonar -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
 
+      - name: Remove external JaCoCo classes from imported reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          reports=(.sonar/jacoco/*.xml)
+          if [ "${#reports[@]}" -gt 0 ]; then
+            python3 scripts/sonar_coverage_helpers.py prune-jacoco \
+              --source-root screenshare/android/kotlin/app/src/main/kotlin \
+              --source-root screenshare/android/kotlin/app/src/main/java \
+              --source-root screenshare/android/kotlin/app/src/main \
+              "${reports[@]}"
+          fi
       - name: Import backend coverage
         shell: bash
         run: |

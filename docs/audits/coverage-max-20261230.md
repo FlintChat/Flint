@@ -10,7 +10,7 @@ The preceding verified main baseline was 54.2% overall SonarQube coverage. Compo
 
 - Added Android instrumentation tests for `CaptureFence`, `FramePool`, RGBA row flipping, audio-processing settings, microphone dynamics, and high-pass reset behavior.
 - Added Android preference migration edge tests for invalid JSON, clamping, and invalid palettes.
-- Added JVM tests for notification preview/filter decisions, safe message-link parsing, attachment media classification, including malformed authorities, credentials, control characters, and ordinary text.
+- Added JVM tests for notification preview/filter decisions, safe message-link parsing, attachment media classification, and bounded realtime batches, including malformed authorities, credentials, control characters, and ordinary text.
 - Added Rust tests for updater validation, strict signed JSON parsing, network model boundaries, fingerprint chunk boundaries, and realtime sequencing/deduplication.
 - Fixed RAM playback FFmpeg protocol configuration by allowing the explicit `pipe:0` input. The real decoder test is no longer skipped in the LLVM coverage job.
 
@@ -20,7 +20,7 @@ No production code was changed to hide untested paths, and no coverage report wa
 
 | Command | Result | Evidence and limitation |
 |---|---|---|
-| `gradlew.bat --no-daemon :compose:app:testDebugUnitTest` | PASS | 25 actionable tasks, `BUILD SUCCESSFUL` |
+| `gradlew.bat --no-daemon :compose:app:testDebugUnitTest` | PASS | 25 actionable tasks, `BUILD SUCCESSFUL`, including `RealtimeBatchTest` |
 | `gradlew.bat --no-daemon :compose:app:compileDebugAndroidTestKotlin` | PASS | 27 actionable tasks, instrumentation APK test sources compile |
 | `gradlew.bat --no-daemon :compose:app:jacocoDebugUnitTestReport` | PASS | Report at `screenshare/android/kotlin/app/build/reports/jacoco/jacocoDebugUnitTestReport/jacocoDebugUnitTestReport.xml` |
 | `cargo test --manifest-path screenshare/update-core/Cargo.toml --lib` | PASS | 14 tests passed |
@@ -39,4 +39,5 @@ The local JaCoCo report after the added JVM tests measures 24.81% line and 23.42
 ## Next verification
 
 After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.
+
 

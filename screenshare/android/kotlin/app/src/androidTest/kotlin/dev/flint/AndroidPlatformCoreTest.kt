@@ -86,6 +86,19 @@ class AndroidPlatformCoreTest {
     }
 
     @Test
+    fun microphoneHighPassHonorsEnabledStateAndReset() {
+        val filter = MicrophoneHighPass()
+        assertEquals(2.5, filter.sample(2.5, channel = 0, channels = 1, sampleRate = 16_000, enabled = false), 0.0)
+        val first = filter.sample(1.0, channel = 0, channels = 1, sampleRate = 16_000, enabled = true)
+        assertTrue(first in 0.9..1.0)
+        val second = filter.sample(1.0, channel = 0, channels = 1, sampleRate = 16_000, enabled = true)
+        assertTrue(second in 0.8..first)
+        filter.reset()
+        val afterReset = filter.sample(1.0, channel = 0, channels = 1, sampleRate = 16_000, enabled = true)
+        assertEquals(first, afterReset, 1e-9)
+    }
+
+    @Test
     fun microphoneSettingsClampUntrustedJsonAndDynamicsReturnFiniteEnvelope() {
         val settings = AudioProcessingSettings.from(org.json.JSONObject().apply {
             put("auto_gain_strength", 999)

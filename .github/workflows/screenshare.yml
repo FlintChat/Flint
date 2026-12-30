@@ -269,6 +269,9 @@ jobs:
           bear --output "$RUNNER_TEMP/compile_commands.json" -- \
             node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/native-file-drop.json -- \
             cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --test native_file_drop -- --ignored
+          python3 scripts/sonar_coverage_helpers.py filter-compile-commands \
+            "$RUNNER_TEMP/compile_commands.json" "$RUNNER_TEMP/compile_commands.filtered.json"
+          mv "$RUNNER_TEMP/compile_commands.filtered.json" "$RUNNER_TEMP/compile_commands.json"
           llvm-profdata-21 merge -sparse "$RUNNER_TEMP/native-file-drop.profraw" -o "$RUNNER_TEMP/native-file-drop.profdata"
           llvm-cov-21 show "$RUNNER_TEMP/native-file-drop.so" \
             -instr-profile="$RUNNER_TEMP/native-file-drop.profdata" \
@@ -282,8 +285,7 @@ jobs:
           cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml \
             --workspace --all-targets --features synthetic-media-tests \
             --lcov --output-path "$RUNNER_TEMP/rust-coverage.lcov" -- \
-            --test-threads=1 \
-            --skip real_ffmpeg_reads_private_ram_source_without_preview_spool
+            --test-threads=1
           test -s "$RUNNER_TEMP/rust-coverage.lcov"
           grep -q '^SF:' "$RUNNER_TEMP/rust-coverage.lcov"
       - name: Upload SonarQube native coverage artifacts

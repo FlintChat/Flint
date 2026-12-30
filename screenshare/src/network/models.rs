@@ -187,15 +187,24 @@ mod tests {
         assert_eq!(initials("Łucja Żak"), "ŁŻ");
         assert_eq!(initials(""), "OC");
     }
+
+    #[test]
+    fn initials_use_at_most_two_words_and_default_for_whitespace() {
+        assert_eq!(initials("alice bob carol"), "AB");
+        assert_eq!(initials("   \t\n"), "OC");
+        assert_eq!(initials("7 lives"), "7L");
+    }
+
     #[test]
     fn typed_scope_keeps_conversation_and_channel_endpoints_distinct() {
         let id = Uuid::new_v4();
-        assert!(Scope::Channel(id).path().starts_with("channels/"));
-        assert!(
-            Scope::Conversation(id)
-                .target()
-                .get("conversation_id")
-                .is_some()
-        );
+        let channel = Scope::Channel(id);
+        assert_eq!(channel.id(), id);
+        assert_eq!(channel.path(), format!("channels/{id}"));
+        assert_eq!(channel.target()["channel_id"], serde_json::json!(id));
+        let conversation = Scope::Conversation(id);
+        assert_eq!(conversation.id(), id);
+        assert_eq!(conversation.path(), format!("direct-conversations/{id}"));
+        assert!(conversation.target().get("conversation_id").is_some());
     }
 }

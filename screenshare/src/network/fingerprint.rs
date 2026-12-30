@@ -69,4 +69,21 @@ mod tests {
                 .collect::<Vec<_>>()
         );
     }
+
+    #[test]
+    fn empty_and_exact_part_sized_inputs_have_expected_part_lists() {
+        let (empty_hash, empty_parts) = Fingerprint::new(4).finish();
+        assert_eq!(empty_hash, format!("{:x}", Sha256::digest(b"")));
+        assert!(empty_parts.is_empty());
+
+        let data = b"abcd";
+        let mut hash = Fingerprint::new(4);
+        hash.update(data);
+        let (whole, parts) = hash.finish();
+        assert_eq!(whole, format!("{:x}", Sha256::digest(data)));
+        assert_eq!(
+            parts,
+            vec![base64::engine::general_purpose::STANDARD.encode(Md5::digest(data))]
+        );
+    }
 }

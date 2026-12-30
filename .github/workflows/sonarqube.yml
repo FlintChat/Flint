@@ -312,6 +312,38 @@ jobs:
           if [ -n "${compile_commands}" ]; then cp "${compile_commands}" .sonar/compile_commands.json; fi
           find .sonar -maxdepth 2 -type f -printf '%p %s bytes\n' | sort
 
+      - name: Remove external JaCoCo classes from imported reports
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          roots = [
+              Path("screenshare/android/kotlin/app/src/main/kotlin"),
+              Path("screenshare/android/kotlin/app/src/main/java"),
+              Path("screenshare/android/kotlin/app/src/main"),
+          ]
+          removed = set()
+          for report in sorted(Path(".sonar/jacoco").glob("*.xml")):
+              tree = ET.parse(report)
+              root = tree.getroot()
+              for package in root.findall(".//package"):
+                  package_name = package.get("name", "")
+                  for element_name in ("class", "sourcefile"):
+                      for element in list(package.findall(element_name)):
+                          source_name = element.get("sourcefilename") or element.get("name") or ""
+                          relative = Path(*package_name.split("/")) / source_name
+                          if not any((root / relative).is_file() for root in roots):
+                              package.remove(element)
+                              removed.add(f"{package_name}/{source_name}")
+              tree.write(report, encoding="utf-8", xml_declaration=True)
+          print(f"Removed {len(removed)} external JaCoCo entries")
+          for entry in removed:
+              print(f"  {entry}")
+          PY
+
       - name: Import backend coverage
         shell: bash
         run: |

@@ -585,6 +585,9 @@ mod tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
         assert!(args.iter().any(|arg| arg == "pipe:0"));
+        assert!(args.windows(2).any(|pair| {
+            pair[0] == "-protocol_whitelist" && pair[1] == "pipe,http,tcp"
+        }));
         assert!(!args.iter().any(|arg| arg.contains(&stream.url)));
         drop(stream);
         server.abort();

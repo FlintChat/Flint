@@ -354,7 +354,7 @@ mod tests {
     fn event(sequence: u64) -> Envelope {
         Envelope {
             version: 1,
-            event_id: Uuid::new_v4(),
+            event_id: Uuid::from_u128(42 + sequence as u128),
             kind: "message.created".into(),
             sequence,
             occurred_at: "2026-10-04T00:00:00Z".into(),
@@ -394,5 +394,56 @@ mod tests {
         state.process(&first);
         state.reset(0);
         assert_eq!(state.process(&first), Decision::Apply);
+    }
+
+    #[test]
+    fn malformed_envelopes_fail_closed_without_mutating_cursor() {
+        let mut state = Sequencer::default();
+        for mut invalid in [
+            {
+                let mut value = event(1);
+                value.version = 2;
+                value
+            },
+            {
+                let mut value = event(1);
+                value.kind = "unknown.event".into();
+                value
+            },
+            {
+                let mut value = event(1);
+                value.data = json!("not-an-object");
+                value
+            },
+            {
+                let mut value = event(1);
+                value.occurred_at = "not-rfc3339".into();
+                value
+            },
+        ] {
+            assert_eq!(state.process(&invalid), Decision::Invalid);
+            assert_eq!(state.cursor(), 0);
+            invalid.sequence = 0;
+            assert_eq!(state.process(&invalid), Decision::Invalid);
+        }
+    }
+
+    #[test]
+    fn ephemeral_event_ids_are_bounded_and_old_ids_can_be_seen_again() {
+        let mut state = Sequencer::default();
+        let mut first = event(0);
+        first.event_id = Uuid::from_u128(1);
+        assert_eq!(state.process(&first), Decision::Apply);
+        assert_eq!(state.process(&first), Decision::Duplicate);
+
+        for id in 2..=4097 {
+            let mut next = event(0);
+            next.event_id = Uuid::from_u128(id);
+            assert_eq!(state.process(&next), Decision::Apply);
+        }
+
+        // The first ID has fallen out of the bounded deduplication window.
+        assert_eq!(state.process(&first), Decision::Apply);
+        assert_eq!(state.cursor(), 0);
     }
 }

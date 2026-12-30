@@ -47,11 +47,3 @@ class RealtimeBatchTest {
         assertEquals(events.toSet(), batches.flatten().toSet())
     }
 }
-
-
-
-
-
-
-
-

@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c` and records the first follow-up coverage iteration. It does not claim a GitHub Actions or SonarQube result until the branch is pushed and the exact SHA is analyzed.
+This checkpoint is based on `origin/main` at `daa66de0a6160a37a4ab511c183e37b1b31b2d8c`. The latest pushed branch SHA is `dba379a32cdfc721178132150b3b7f864c4bf8df`. and records the first follow-up coverage iteration. It does not claim a GitHub Actions or SonarQube result until the branch is pushed and the exact SHA is analyzed.
 
 The preceding verified main baseline was 54.2% overall SonarQube coverage. Component measurements were Python 95.58% line / 88.10% branch, Rust 62.64% line with branch data unavailable in the LCOV, Android JVM about 24.5% line / 22.5% branch, and C++ 93.75% line in the native file-drop report.
 
@@ -10,8 +10,8 @@ The preceding verified main baseline was 54.2% overall SonarQube coverage. Compo
 
 - Added Android instrumentation tests for `CaptureFence`, `FramePool`, RGBA row flipping, audio-processing settings, microphone dynamics, and high-pass reset behavior.
 - Added Android preference migration edge tests for invalid JSON, clamping, and invalid palettes.
-- Added JVM tests for notification preview/filter decisions and safe message-link parsing, including malformed authorities, credentials, control characters, and ordinary text.
-- Added Rust tests for updater validation, strict signed JSON parsing, network model boundaries, and fingerprint chunk boundaries.
+- Added JVM tests for notification preview/filter decisions, safe message-link parsing, attachment media classification, including malformed authorities, credentials, control characters, and ordinary text.
+- Added Rust tests for updater validation, strict signed JSON parsing, network model boundaries, fingerprint chunk boundaries, and realtime sequencing/deduplication.
 - Fixed RAM playback FFmpeg protocol configuration by allowing the explicit `pipe:0` input. The real decoder test is no longer skipped in the LLVM coverage job.
 
 No production code was changed to hide untested paths, and no coverage report was synthesized.
@@ -28,7 +28,7 @@ No production code was changed to hide untested paths, and no coverage report wa
 | `cargo llvm-cov` locally | NOT RUN | `cargo-llvm-cov` is not installed on this Windows checkout; the Linux CI job remains authoritative |
 | `:compose:app:connectedDebugAndroidTest` | NOT RUN | No connected emulator/device (`adb devices` empty) |
 
-The local JaCoCo report after the added JVM tests measures 24.81% line and 23.29% branch coverage for the debug unit-test variant. This is a local report for the exact checkout and is not the aggregate SonarQube value.
+The local JaCoCo report after the added JVM tests measures 24.81% line and 23.42% branch coverage for the debug unit-test variant. This is a local report for the exact checkout and is not the aggregate SonarQube value.
 
 ## Quality safeguards
 
@@ -39,3 +39,4 @@ The local JaCoCo report after the added JVM tests measures 24.81% line and 23.29
 ## Next verification
 
 After pushing this branch, run the required CI checks and use the exact run SHA to verify SonarQube metrics. Compare Android and Rust reports with the preceding baseline, and keep Rust branch coverage marked unavailable unless the actual LLVM pipeline emits trustworthy branch data.
+

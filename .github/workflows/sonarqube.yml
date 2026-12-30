@@ -355,6 +355,12 @@ jobs:
               print(f"  {entry}")
           PY
 
+||||||| parent of 859669bc (fix(ci): guard empty JaCoCo artifact sets)
+          python3 scripts/sonar_coverage_helpers.py prune-jacoco \
+            --source-root screenshare/android/kotlin/app/src/main/kotlin \
+            --source-root screenshare/android/kotlin/app/src/main/java \
+            --source-root screenshare/android/kotlin/app/src/main \
+            .sonar/jacoco/*.xml
       - name: Import backend coverage
         shell: bash
         run: |

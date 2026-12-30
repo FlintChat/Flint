@@ -354,7 +354,7 @@ mod tests {
     fn event(sequence: u64) -> Envelope {
         Envelope {
             version: 1,
-            event_id: Uuid::from_u128(42),
+            event_id: Uuid::from_u128(42 + sequence as u128),
             kind: "message.created".into(),
             sequence,
             occurred_at: "2026-10-04T00:00:00Z".into(),

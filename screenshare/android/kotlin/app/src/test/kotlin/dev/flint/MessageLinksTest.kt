@@ -1,6 +1,7 @@
 package dev.flint
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,7 +18,17 @@ class MessageLinksTest {
         assertEquals(body, result.text)
         val links = result.getLinkAnnotations(0, result.length).orEmpty()
         assertEquals(2, links.size)
-        assertTrue(links.all { it.item is androidx.compose.ui.text.LinkAnnotation.Url })
+        val annotated = links.map {
+            val url = it.item as LinkAnnotation.Url
+            Triple(url.url, it.start, it.end)
+        }
+        assertEquals(
+            listOf(
+                Triple("https://example.test/path?q=1", body.indexOf("https://"), body.indexOf("https://") + 29),
+                Triple("http://flint.test/", body.indexOf("http://"), body.indexOf("http://") + 17),
+            ),
+            annotated,
+        )
         assertTrue(opened.isEmpty())
     }
 

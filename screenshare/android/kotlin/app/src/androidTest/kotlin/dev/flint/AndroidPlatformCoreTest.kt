@@ -94,8 +94,8 @@ class AndroidPlatformCoreTest {
         val second = filter.sample(1.0, channel = 0, channels = 1, sampleRate = 16_000, enabled = true)
         assertTrue(second in 0.8..first)
         filter.reset()
-        val afterReset = filter.sample(1.0, channel = 0, channels = 1, sampleRate = 48_000, enabled = true)
-        assertTrue(afterReset in 0.9..1.0)
+        val afterReset = filter.sample(1.0, channel = 0, channels = 1, sampleRate = 16_000, enabled = true)
+        assertEquals(first, afterReset, 1e-9)
     }
 
     @Test

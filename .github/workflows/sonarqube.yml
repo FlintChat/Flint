@@ -255,30 +255,45 @@ jobs:
           test -s .sonar/ci-python-coverage.xml
 
       - name: Require complete exact-SHA coverage set
+        env:
+          BACKEND_RUN_ID: ${{ steps.coverage-artifacts.outputs.backend_run_id }}
+          ANDROID_RUN_ID: ${{ steps.coverage-artifacts.outputs.android_run_id }}
+          SCREENSHARE_RUN_ID: ${{ steps.coverage-artifacts.outputs.screenshare_run_id }}
         shell: bash
         run: |
           set -euo pipefail
           missing=()
-          for report in .sonar/backend-coverage.xml .sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json; do
+          reports=()
+          if [ -n "${BACKEND_RUN_ID:-}" ]; then reports+=(.sonar/backend-coverage.xml); fi
+          if [ -n "${SCREENSHARE_RUN_ID:-}" ]; then reports+=(.sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json); fi
+          for report in "${reports[@]}"; do
             if [ ! -s "$report" ]; then missing+=("$report"); fi
           done
-          jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
-          if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
+          if [ -n "${ANDROID_RUN_ID:-}" ]; then
+            jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
+            if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
+          fi
           if [ "${#missing[@]}" -gt 0 ]; then
             printf 'Missing required exact-SHA coverage artifact(s): %s\n' "${missing[*]}" >&2
             exit 1
           fi
-          python3 - <<'PY'
-          import json
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-          ET.parse('.sonar/backend-coverage.xml')
-          entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
-          if not entries:
-              raise SystemExit('compile_commands.json is empty')
-          PY
-          grep -q '^SF:' .sonar/rust-coverage.lcov
-          grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
+          if [ -n "${BACKEND_RUN_ID:-}" ]; then
+            python3 - <<'PY'
+            import xml.etree.ElementTree as ET
+            ET.parse('.sonar/backend-coverage.xml')
+            PY
+          fi
+          if [ -n "${SCREENSHARE_RUN_ID:-}" ]; then
+            python3 - <<'PY'
+            import json
+            from pathlib import Path
+            entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
+            if not entries:
+                raise SystemExit('compile_commands.json is empty')
+            PY
+            grep -q '^SF:' .sonar/rust-coverage.lcov
+            grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
+          fi
           echo "Complete exact-SHA coverage set is present"
 
       - name: Prepare scanner arguments

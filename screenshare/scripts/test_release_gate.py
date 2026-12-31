@@ -137,13 +137,6 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertNotIn("SIGNING_CERTIFICATE_THUMBPRINT: 3D7149FD66EA7AE23FA2EFFFC65DD20708064832", smoke)
 
 
+
 if __name__ == "__main__":
     unittest.main()
-
-
-    def test_signing_thumbprint_matches_trust_and_workflows(self):
-        trust = json.loads((ROOT / "screenshare/update-core/update-trust.json").read_text(encoding="utf-8"))
-        thumb = trust["windowsPublisher"]["thumbprints"][-1]
-        self.assertEqual(thumb, "62BEABA6D7F0D164589744CB981F846EA7C151F1")
-        for path in (".github/workflows/release-after-green.yml", ".github/workflows/server-windows-signing-smoke.yml", ".github/scripts/configure-release-runner.py"):
-            self.assertIn(thumb, (ROOT / path).read_text(encoding="utf-8"))

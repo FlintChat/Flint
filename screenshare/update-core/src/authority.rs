@@ -168,6 +168,16 @@ pub fn verify_windows_file(file: &Path, policy: &WindowsPublisher) -> Result<()>
     verify_windows_file_for_profile(file, policy, Profile::Production)
 }
 
+/// Return whether a private code-signing leaf carries only signing-capable
+/// key-usage bits. Windows represents DigitalSignature as 0x80 and
+/// KeyEncipherment as 0x20 in the KeyUsage extension.
+pub fn private_code_signing_key_usage_is_allowed(usage: u32) -> bool {
+    const DIGITAL_SIGNATURE: u32 = 0x80;
+    const KEY_ENCIPHERMENT: u32 = 0x20;
+    usage & DIGITAL_SIGNATURE != 0
+        && usage & !(DIGITAL_SIGNATURE | KEY_ENCIPHERMENT) == 0
+}
+
 #[cfg(not(windows))]
 pub fn verify_windows_file_for_profile(
     _file: &Path,
@@ -365,7 +375,10 @@ try {
   $eku=@($certificate.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.37'})
   if($eku.Count -ne 1 -or $eku[0].EnhancedKeyUsages.Count -ne 1 -or $eku[0].EnhancedKeyUsages[0].Value -ne '1.3.6.1.5.5.7.3.3'){exit 1}
   $usage=@($certificate.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.15'});$basic=@($certificate.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.19'})
-  if($usage.Count -ne 1 -or $usage[0].KeyUsages -ne [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -or $basic.Count -ne 1 -or $basic[0].CertificateAuthority){exit 1}
+  # A code-signing leaf may also carry KeyEncipherment. Require the signing
+  # bit and reject every usage outside this narrowly bounded pair.
+  $allowedUsage=[Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -bor [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyEncipherment
+  if($usage.Count -ne 1 -or ($usage[0].KeyUsages -band [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature) -eq 0 -or ($usage[0].KeyUsages -band (-bnot $allowedUsage)) -ne 0 -or $basic.Count -ne 1 -or $basic[0].CertificateAuthority){exit 1}
   $raw=[Convert]::ToBase64String($certificate.RawData)
   foreach($name in @('Root','TrustedPublisher')){
    $store=[Security.Cryptography.X509Certificates.X509Store]::new($name,[Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)

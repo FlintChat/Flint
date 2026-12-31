@@ -85,6 +85,14 @@ fn private_profile_never_bypasses_unsigned_files_or_unpinned_policy() {
     );
 }
 
+#[test]
+fn private_code_signing_key_usage_accepts_bounded_combination_only() {
+    assert!(authority::private_code_signing_key_usage_is_allowed(0x80));
+    assert!(authority::private_code_signing_key_usage_is_allowed(0xA0));
+    assert!(!authority::private_code_signing_key_usage_is_allowed(0xA8));
+    assert!(!authority::private_code_signing_key_usage_is_allowed(0x20));
+}
+
 fn private_fixture() -> (std::path::PathBuf, WindowsPublisher) {
     let file = std::path::PathBuf::from(
         std::env::var_os("ORBITCHAT_PRIVATE_AUTHENTICODE_FIXTURE_FILE")

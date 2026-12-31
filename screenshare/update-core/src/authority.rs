@@ -168,6 +168,16 @@ pub fn verify_windows_file(file: &Path, policy: &WindowsPublisher) -> Result<()>
     verify_windows_file_for_profile(file, policy, Profile::Production)
 }
 
+/// Return whether a private code-signing leaf carries only signing-capable
+/// key-usage bits. Windows represents DigitalSignature as 0x80 and
+/// KeyEncipherment as 0x20 in the KeyUsage extension.
+pub fn private_code_signing_key_usage_is_allowed(usage: u32) -> bool {
+    const DIGITAL_SIGNATURE: u32 = 0x80;
+    const KEY_ENCIPHERMENT: u32 = 0x20;
+    usage & DIGITAL_SIGNATURE != 0
+        && usage & !(DIGITAL_SIGNATURE | KEY_ENCIPHERMENT) == 0
+}
+
 #[cfg(not(windows))]
 pub fn verify_windows_file_for_profile(
     _file: &Path,

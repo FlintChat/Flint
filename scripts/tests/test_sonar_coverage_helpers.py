@@ -53,6 +53,8 @@ class SonarCoverageHelperTests(unittest.TestCase):
         self.assertIn("**/tests/**/*.rs", patterns)
         self.assertIn("**/tests/**/*.py", patterns)
         self.assertFalse(any(pattern.endswith(".cpp") for pattern in patterns))
+        exclusions = next(line for line in properties.splitlines() if line.startswith("sonar.test.exclusions="))
+        self.assertIn("screenshare/tests/native_file_drop.cpp", exclusions.split("=", 1)[1].split(","))
 
 
 if __name__ == "__main__":

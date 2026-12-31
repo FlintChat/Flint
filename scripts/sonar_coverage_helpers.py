@@ -9,8 +9,25 @@ import xml.etree.ElementTree as ET
 
 
 def filter_compile_commands(entries: list[dict]) -> list[dict]:
-    """Keep compiler-driver entries and drop Clang's internal -cc1 captures."""
-    filtered = [entry for entry in entries if "-cc1" not in entry.get("arguments", [])]
+    """Keep compiler-driver entries and normalize them for Sonar's compiler probe."""
+    filtered = []
+    for entry in entries:
+        arguments = entry.get("arguments", [])
+        if "-cc1" in arguments:
+            continue
+        normalized = []
+        skip_next = False
+        for argument in arguments:
+            if skip_next:
+                skip_next = False
+                continue
+            if argument == "-o":
+                skip_next = True
+                continue
+            if argument.startswith("-fprofile-instr-generate=") or argument == "-fcoverage-mapping":
+                continue
+            normalized.append(argument)
+        filtered.append({**entry, "arguments": normalized})
     if not filtered:
         raise ValueError("compile database contains no compiler-driver entries")
     return filtered

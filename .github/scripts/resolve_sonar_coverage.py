@@ -2,7 +2,8 @@
 """Resolve exact-SHA Sonar coverage artifacts without serial workflow waits.
 
 Each workflow is still required to finish successfully before its artifact is
-used. The resolver only removes the accidental sequential delay.
+used. The resolver only removes the accidental sequential delay while keeping
+the existing exact-SHA and unexpired-artifact checks.
 """
 
 from __future__ import annotations

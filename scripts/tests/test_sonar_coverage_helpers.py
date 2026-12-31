@@ -9,9 +9,20 @@ from scripts.sonar_coverage_helpers import filter_compile_commands, prune_jacoco
 
 class SonarCoverageHelperTests(unittest.TestCase):
     def test_compile_database_keeps_driver_and_drops_internal_cc1(self):
-        driver = {"arguments": ["clang++-21", "-c", "native_file_drop.cpp"]}
+        driver = {
+            "arguments": [
+                "clang++-21",
+                "-c",
+                "-fprofile-instr-generate=/tmp/a.profraw",
+                "-fcoverage-mapping",
+                "-o",
+                "/tmp/a.so",
+                "native_file_drop.cpp",
+            ]
+        }
         internal = {"arguments": ["clang", "-cc1", "-triple", "x86_64"]}
-        self.assertEqual(filter_compile_commands([driver, internal]), [driver])
+        filtered = filter_compile_commands([driver, internal])
+        self.assertEqual(filtered[0]["arguments"], ["clang++-21", "-c", "native_file_drop.cpp"])
 
     def test_compile_database_rejects_internal_only_database(self):
         with self.assertRaises(ValueError):

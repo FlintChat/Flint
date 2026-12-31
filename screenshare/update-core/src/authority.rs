@@ -365,7 +365,10 @@ try {
   $eku=@($certificate.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.37'})
   if($eku.Count -ne 1 -or $eku[0].EnhancedKeyUsages.Count -ne 1 -or $eku[0].EnhancedKeyUsages[0].Value -ne '1.3.6.1.5.5.7.3.3'){exit 1}
   $usage=@($certificate.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.15'});$basic=@($certificate.Extensions | Where-Object {$_.Oid.Value -eq '2.5.29.19'})
-  if($usage.Count -ne 1 -or $usage[0].KeyUsages -ne [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -or $basic.Count -ne 1 -or $basic[0].CertificateAuthority){exit 1}
+  # A code-signing leaf may also carry KeyEncipherment. Require the signing
+  # bit and reject every usage outside this narrowly bounded pair.
+  $allowedUsage=[Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -bor [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyEncipherment
+  if($usage.Count -ne 1 -or ($usage[0].KeyUsages -band [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature) -eq 0 -or ($usage[0].KeyUsages -band (-bnot $allowedUsage)) -ne 0 -or $basic.Count -ne 1 -or $basic[0].CertificateAuthority){exit 1}
   $raw=[Convert]::ToBase64String($certificate.RawData)
   foreach($name in @('Root','TrustedPublisher')){
    $store=[Security.Cryptography.X509Certificates.X509Store]::new($name,[Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)

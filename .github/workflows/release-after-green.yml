@@ -308,7 +308,7 @@ jobs:
         run: |
           python3 .github/scripts/windows_certificate_transition.py \
             --windows "${{ needs.gate.outputs.windows }}" \
-            --accepted "62BEABA6D7F0D164589744CB981F846EA7C151F1" \
+            --accepted "${FLINT_WINDOWS_CERT_ROTATION_ACCEPTED:-}" \
             --thumbprint "62BEABA6D7F0D164589744CB981F846EA7C151F1"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

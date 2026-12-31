@@ -5,8 +5,10 @@ import android.content.SharedPreferences
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 import org.mockito.ArgumentMatchers.anyLong
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.Mockito.*
 
 class MessageChecksTest {
@@ -19,6 +21,7 @@ class MessageChecksTest {
         `when`(preferences.edit()).thenReturn(editor)
         `when`(editor.putLong(anyString(), anyLong())).thenReturn(editor)
         `when`(editor.putString(anyString(), anyString())).thenReturn(editor)
+        `when`(editor.putBoolean(anyString(), anyBoolean())).thenReturn(editor)
     }
 
     @Test
@@ -61,4 +64,15 @@ class MessageChecksTest {
         verify(editor).putString("message:chat", "m-2")
         verify(editor).apply()
     }
+
+    @Test
+    fun checkReturnsWithoutAnRememberedAccount() = runBlocking {
+        `when`(context.getSharedPreferences("message-checks", Context.MODE_PRIVATE)).thenReturn(preferences)
+        `when`(preferences.getString("account", null)).thenReturn(null)
+
+        MessageChecks.check(context)
+
+        verifyNoInteractions(editor)
+    }
 }
+

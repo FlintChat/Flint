@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Resolve exact-SHA Sonar coverage artifacts without serial workflow waits."""
+"""Resolve exact-SHA Sonar coverage artifacts without serial workflow waits.
+
+Each workflow is still required to finish successfully before its artifact is
+used. The resolver only removes the accidental sequential delay.
+"""
 
 from __future__ import annotations
 

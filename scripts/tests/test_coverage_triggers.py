@@ -1,4 +1,3 @@
-import re
 import unittest
 from pathlib import Path
 
@@ -13,8 +12,14 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         for path, branch_line in expected.items():
             text = Path(path).read_text(encoding="utf-8")
             self.assertIn(branch_line, text)
-            self.assertRegex(text, r"push:\s*\n\s*branches: \[main")
-            self.assertIn("sonar-project.properties", text)
+            push = text.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+            self.assertIn("sonar-project.properties", push)
+
+    def test_push_scope_check_does_not_accept_pull_request_only_property(self):
+        text = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
+        push = text.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+        without_property = push.replace('      - "sonar-project.properties"\n', "")
+        self.assertNotIn("sonar-project.properties", without_property)
 
 
 if __name__ == "__main__":

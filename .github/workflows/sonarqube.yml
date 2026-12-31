@@ -132,169 +132,42 @@ jobs:
           testClasses
           :compose:app:compileDebugAndroidTestJavaWithJavac
 
-      - name: Download matching backend coverage artifact
-        id: backend-coverage
+      - name: Locate matching exact-SHA coverage artifacts
+        id: coverage-artifacts
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p .sonar
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
-          deadline=$((SECONDS + 2100))
-          run_id=''
-          run_status=''
-          run_conclusion=''
-
-          # Backend has path filters. Wait briefly for a matching run to appear,
-          # then wait for that exact SHA instead of racing it.
-          for _ in $(seq 1 6); do
-            if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-              "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
-              echo 'GitHub Actions API lookup failed. SonarQube scan cannot continue without the exact-SHA artifact.'
-              exit 1
-            fi
-            run_id="$(jq -r '.workflow_runs | map(select(.name == "Backend")) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
-            if [ -n "${run_id}" ]; then break; fi
-            sleep 10
-          done
-
-          if [ -z "${run_id}" ]; then
-            echo 'No Backend workflow was triggered for this SHA. SonarQube scan cannot continue with incomplete coverage.'
-            exit 1
-          fi
-
-          for _ in $(seq 1 120); do
-            if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
-              echo 'GitHub Actions API status lookup failed. SonarQube scan cannot continue without the exact-SHA artifact.'
-              exit 1
-            fi
-            run_status="$(jq -r '.status' <<<"${run}")"
-            run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
-            if [ "${run_status}" = completed ]; then break; fi
-            sleep 15
-          done
-
-          if [ "${run_status}" != completed ]; then
-            echo 'Backend workflow did not complete within the bounded wait. SonarQube scan cannot continue with incomplete coverage.'
-            exit 1
-          fi
-          if [ "${run_conclusion}" != success ]; then
-            echo "Backend workflow concluded ${run_conclusion}. SonarQube scan cannot continue with incomplete coverage."
-            exit 1
-          fi
-
-          if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-            "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
-            echo 'GitHub Actions API artifact lookup failed. SonarQube scan cannot continue without the exact-SHA artifact.'
-            exit 1
-          fi
-          artifact_name="$(jq -r '.artifacts | map(select(.expired == false and (.name | startswith("backend-verification-")))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
-          if [ -z "${artifact_name}" ]; then
-            echo 'Backend verification artifact is unavailable. SonarQube scan cannot continue with incomplete coverage.'
-            exit 1
-          fi
-          echo "run_id=${run_id}" >> "${GITHUB_OUTPUT}"
-          echo "artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
+          ANALYSIS_SHA: ${{ env.ANALYSIS_SHA }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 .github/scripts/resolve_sonar_coverage.py
 
       - name: Download backend verification artifact
-        if: steps.backend-coverage.outputs.run_id != ''
+        if: steps.coverage-artifacts.outputs.backend_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         continue-on-error: true
         with:
-          name: ${{ steps.backend-coverage.outputs.artifact_name }}
-          run-id: ${{ steps.backend-coverage.outputs.run_id }}
+          name: ${{ steps.coverage-artifacts.outputs.backend_artifact_name }}
+          run-id: ${{ steps.coverage-artifacts.outputs.backend_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/backend-verification
 
-      - name: Locate matching Android and ScreenShare coverage artifacts
-        id: language-coverage
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/${GITHUB_REPOSITORY}"
-          auth=(-H "Authorization: Bearer ${GH_TOKEN}" -H 'Accept: application/vnd.github+json')
-          deadline=$((SECONDS + 2100))
-
-          resolve_artifact() {
-            local workflow_name="$1"
-            local artifact_prefix="$2"
-            local output_prefix="$3"
-            local run_id=''
-            local run_status=''
-            local run_conclusion=''
-            local runs
-            for _ in $(seq 1 6); do
-              if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-                "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
-                echo "${workflow_name} API lookup failed. SonarQube scan cannot continue with incomplete coverage."
-                return 1
-              fi
-              run_id="$(jq -r --arg name "$workflow_name" \
-                '.workflow_runs | map(select(.name == $name)) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
-              if [ -n "${run_id}" ]; then break; fi
-              if (( SECONDS >= deadline )); then return 1; fi
-              sleep 10
-            done
-            if [ -z "${run_id}" ]; then
-              echo "No ${workflow_name} workflow was triggered for ${ANALYSIS_SHA}."
-              return 1
-            fi
-            for _ in $(seq 1 120); do
-              local run
-              if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
-                echo "${workflow_name} status lookup failed. SonarQube scan cannot continue with incomplete coverage."
-                return 1
-              fi
-              run_status="$(jq -r '.status' <<<"${run}")"
-              run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
-              if [ "${run_status}" = completed ]; then break; fi
-              if (( SECONDS >= deadline )); then return 1; fi
-              sleep 15
-            done
-            if [ "${run_status}" != completed ] || [ "${run_conclusion}" != success ]; then
-              echo "${workflow_name} run ${run_id} did not finish successfully."
-              return 1
-            fi
-            local artifacts artifact_name
-            if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
-              "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
-              echo "${workflow_name} artifact lookup failed. SonarQube scan cannot continue with incomplete coverage."
-              return 1
-            fi
-            artifact_name="$(jq -r --arg prefix "$artifact_prefix" \
-              '.artifacts | map(select(.expired == false and (.name | startswith($prefix)))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
-            if [ -z "${artifact_name}" ]; then
-              echo "${workflow_name} has no unexpired ${artifact_prefix} artifact."
-              return 1
-            fi
-            echo "${output_prefix}_run_id=${run_id}" >> "${GITHUB_OUTPUT}"
-            echo "${output_prefix}_artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
-          }
-
-          resolve_artifact Android sonar-coverage-android android
-          resolve_artifact ScreenShare sonar-coverage-screenshare screenshare
-
       - name: Download Android coverage artifact
-        if: steps.language-coverage.outputs.android_run_id != ''
+        if: steps.coverage-artifacts.outputs.android_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         continue-on-error: true
         with:
-          name: ${{ steps.language-coverage.outputs.android_artifact_name }}
-          run-id: ${{ steps.language-coverage.outputs.android_run_id }}
+          name: ${{ steps.coverage-artifacts.outputs.android_artifact_name }}
+          run-id: ${{ steps.coverage-artifacts.outputs.android_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/android-coverage
 
       - name: Download ScreenShare coverage artifact
-        if: steps.language-coverage.outputs.screenshare_run_id != ''
+        if: steps.coverage-artifacts.outputs.screenshare_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         continue-on-error: true
         with:
-          name: ${{ steps.language-coverage.outputs.screenshare_artifact_name }}
-          run-id: ${{ steps.language-coverage.outputs.screenshare_run_id }}
+          name: ${{ steps.coverage-artifacts.outputs.screenshare_artifact_name }}
+          run-id: ${{ steps.coverage-artifacts.outputs.screenshare_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/screenshare-coverage
 
@@ -406,6 +279,7 @@ jobs:
           grep -q '^SF:' .sonar/rust-coverage.lcov
           grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
           echo "Complete exact-SHA coverage set is present"
+
       - name: Prepare scanner arguments
         id: scanner-args
         shell: bash

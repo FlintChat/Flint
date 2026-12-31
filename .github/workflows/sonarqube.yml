@@ -58,7 +58,7 @@ jobs:
     timeout-minutes: 45
     env:
       ANALYSIS_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+      BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
     permissions:
       contents: read
       actions: read
@@ -300,13 +300,22 @@ jobs:
             extra="${extra} -Dsonar.rust.lcov.reportPaths=.sonar/rust-coverage.lcov"
           fi
           changed_cpp=false
-          if [ "${GITHUB_EVENT_NAME}" != pull_request ]; then
-            changed_cpp=true
-          else
+          valid_base=false
+          if [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]] && [[ "${BASE_SHA}" != 0000000000000000000000000000000000000000 ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            valid_base=true
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ] && [ "${valid_base}" = true ]; then
             changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
             if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
               changed_cpp=true
             fi
+          elif [ "${GITHUB_EVENT_NAME}" = push ] && [ "${valid_base}" = true ]; then
+            changed_files="$(git diff --name-only "${BASE_SHA}..${ANALYSIS_SHA}")"
+            if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
+              changed_cpp=true
+            fi
+          else
+            changed_cpp=true
           fi
           if [ "${changed_cpp}" = true ] && [ -f .sonar/native-file-drop.llvm-cov.txt ] && [ -f .sonar/compile_commands.json ]; then
             extra="${extra} -Dsonar.cfamily.compile-commands=.sonar/compile_commands.json"

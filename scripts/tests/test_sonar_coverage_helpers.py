@@ -52,6 +52,30 @@ class SonarCoverageHelperTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             self.assertIn("clang++", output_path.read_text(encoding="utf-8"))
 
+    def test_cli_prunes_jacoco_with_validated_directory_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_root = root / "src"
+            source_root.mkdir()
+            report = root / "jacoco.xml"
+            report.write_text(
+                '<report><package name="external"><class name="Missing" sourcefilename="Missing.kt"/></package></report>',
+                encoding="utf-8",
+            )
+            with patch.object(
+                sys,
+                "argv",
+                [
+                    "sonar_coverage_helpers",
+                    "prune-jacoco",
+                    "--source-root",
+                    str(source_root),
+                    str(report),
+                ],
+            ):
+                self.assertEqual(main(), 0)
+            self.assertNotIn("Missing", report.read_text(encoding="utf-8"))
+
     def test_compile_database_removes_clang_internal_plugin_and_output_flags(self):
         entry = {
             "arguments": [

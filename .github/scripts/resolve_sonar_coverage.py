@@ -23,6 +23,14 @@ ARTIFACTS = {
 }
 
 
+def required_producers() -> set[str]:
+    return {
+        key
+        for key in ARTIFACTS
+        if os.environ.get(f"{key.upper()}_REQUIRED", "false").lower() == "true"
+    }
+
+
 def api(url: str, token: str) -> dict:
     request = Request(
         url,
@@ -60,6 +68,7 @@ def resolve(
         return {}
 
     base = f"https://api.github.com/repos/{repository}"
+    required = required_producers()
     started = time.monotonic()
     deadline = started + deadline_seconds
     discovery_deadline = started + discovery_grace_seconds
@@ -71,6 +80,8 @@ def resolve(
             resolved: dict[str, str] = {}
             pending = False
             for key, (workflow, prefix) in ARTIFACTS.items():
+                if key not in required:
+                    continue
                 run = latest_run(runs, workflow)
                 if run is None:
                     pending = pending or time.monotonic() < discovery_deadline

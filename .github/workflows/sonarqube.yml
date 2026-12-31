@@ -132,6 +132,26 @@ jobs:
           testClasses
           :compose:app:compileDebugAndroidTestJavaWithJavac
 
+      - name: Determine coverage producer applicability
+        id: coverage-scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
+            changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
+          else
+            changed_files="$(git diff-tree --no-commit-id --name-only -r "${ANALYSIS_SHA}")"
+          fi
+          backend=false
+          android=false
+          screenshare=false
+          if grep -Eq '^(server/|contracts/|infra/|compose)' <<<"${changed_files}"; then backend=true; fi
+          if grep -Eq '^(screenshare/android/|screenshare/ui/|gradle/|.*\.gradle$|gradle\.properties$)' <<<"${changed_files}"; then android=true; fi
+          if grep -Eq '^(screenshare/|\.cargo/|Cargo\.toml$|Cargo\.lock$)' <<<"${changed_files}"; then screenshare=true; fi
+          echo "backend_required=${backend}" >> "${GITHUB_OUTPUT}"
+          echo "android_required=${android}" >> "${GITHUB_OUTPUT}"
+          echo "screenshare_required=${screenshare}" >> "${GITHUB_OUTPUT}"
+
       - name: Locate matching exact-SHA coverage artifacts
         id: coverage-artifacts
         shell: bash
@@ -139,10 +159,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ANALYSIS_SHA: ${{ env.ANALYSIS_SHA }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          BACKEND_REQUIRED: ${{ steps.coverage-scope.outputs.backend_required }}
+          ANDROID_REQUIRED: ${{ steps.coverage-scope.outputs.android_required }}
+          SCREENSHARE_REQUIRED: ${{ steps.coverage-scope.outputs.screenshare_required }}
         run: python3 .github/scripts/resolve_sonar_coverage.py
 
       - name: Download backend verification artifact
-        if: steps.coverage-artifacts.outputs.backend_run_id != ''
+        if: steps.coverage-scope.outputs.backend_required == 'true' && steps.coverage-artifacts.outputs.backend_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         continue-on-error: true
         with:
@@ -152,7 +175,7 @@ jobs:
           path: ${{ runner.temp }}/backend-verification
 
       - name: Download Android coverage artifact
-        if: steps.coverage-artifacts.outputs.android_run_id != ''
+        if: steps.coverage-scope.outputs.android_required == 'true' && steps.coverage-artifacts.outputs.android_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         continue-on-error: true
         with:
@@ -162,7 +185,7 @@ jobs:
           path: ${{ runner.temp }}/android-coverage
 
       - name: Download ScreenShare coverage artifact
-        if: steps.coverage-artifacts.outputs.screenshare_run_id != ''
+        if: steps.coverage-scope.outputs.screenshare_required == 'true' && steps.coverage-artifacts.outputs.screenshare_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         continue-on-error: true
         with:
@@ -199,7 +222,7 @@ jobs:
               "${reports[@]}"
           fi
       - name: Import backend coverage
-        if: steps.coverage-artifacts.outputs.backend_run_id != ''
+        if: steps.coverage-scope.outputs.backend_required == 'true' && steps.coverage-artifacts.outputs.backend_run_id != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -256,6 +279,9 @@ jobs:
 
       - name: Require complete exact-SHA coverage set
         env:
+          BACKEND_REQUIRED: ${{ steps.coverage-scope.outputs.backend_required }}
+          ANDROID_REQUIRED: ${{ steps.coverage-scope.outputs.android_required }}
+          SCREENSHARE_REQUIRED: ${{ steps.coverage-scope.outputs.screenshare_required }}
           BACKEND_RUN_ID: ${{ steps.coverage-artifacts.outputs.backend_run_id }}
           ANDROID_RUN_ID: ${{ steps.coverage-artifacts.outputs.android_run_id }}
           SCREENSHARE_RUN_ID: ${{ steps.coverage-artifacts.outputs.screenshare_run_id }}
@@ -264,12 +290,12 @@ jobs:
           set -euo pipefail
           missing=()
           reports=()
-          if [ -n "${BACKEND_RUN_ID:-}" ]; then reports+=(.sonar/backend-coverage.xml); fi
-          if [ -n "${SCREENSHARE_RUN_ID:-}" ]; then reports+=(.sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json); fi
+          if [ "${BACKEND_REQUIRED:-false}" = true ]; then reports+=(.sonar/backend-coverage.xml); fi
+          if [ "${SCREENSHARE_REQUIRED:-false}" = true ]; then reports+=(.sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json); fi
           for report in "${reports[@]}"; do
             if [ ! -s "$report" ]; then missing+=("$report"); fi
           done
-          if [ -n "${ANDROID_RUN_ID:-}" ]; then
+          if [ "${ANDROID_REQUIRED:-false}" = true ]; then
             jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
             if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
           fi
@@ -277,10 +303,10 @@ jobs:
             printf 'Missing required exact-SHA coverage artifact(s): %s\n' "${missing[*]}" >&2
             exit 1
           fi
-          if [ -n "${BACKEND_RUN_ID:-}" ]; then
+          if [ "${BACKEND_REQUIRED:-false}" = true ]; then
             python3 -c "import xml.etree.ElementTree as ET; ET.parse('.sonar/backend-coverage.xml')"
           fi
-          if [ -n "${SCREENSHARE_RUN_ID:-}" ]; then
+          if [ "${SCREENSHARE_REQUIRED:-false}" = true ]; then
             python3 -c "import json; from pathlib import Path; entries=json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8')); assert entries, 'compile_commands.json is empty'"
             grep -q '^SF:' .sonar/rust-coverage.lcov
             grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt

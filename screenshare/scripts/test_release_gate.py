@@ -124,6 +124,19 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertLess(gate, windows_publish)
 
 
+    def test_signing_thumbprint_matches_trust_and_workflows(self):
+        trust = json.loads((ROOT / "screenshare/update-core/update-trust.json").read_text(encoding="utf-8"))
+        thumb = trust["windowsPublisher"]["thumbprints"][-1]
+        self.assertEqual(thumb, "62BEABA6D7F0D164589744CB981F846EA7C151F1")
+        workflow = (ROOT / ".github/workflows/release-after-green.yml").read_text(encoding="utf-8")
+        smoke = (ROOT / ".github/workflows/server-windows-signing-smoke.yml").read_text(encoding="utf-8")
+        config = (ROOT / ".github/scripts/configure-release-runner.py").read_text(encoding="utf-8")
+        self.assertIn("SIGNING_CERTIFICATE_THUMBPRINT: " + thumb, workflow)
+        self.assertIn("SIGNING_CERTIFICATE_THUMBPRINT:  " + thumb, smoke)
+        self.assertIn(thumb, config)
+        self.assertNotIn("SIGNING_CERTIFICATE_THUMBPRINT: 3D7149FD66EA7AE23FA2EFFFC65DD20708064832", smoke)
+
+
 if __name__ == "__main__":
     unittest.main()
 

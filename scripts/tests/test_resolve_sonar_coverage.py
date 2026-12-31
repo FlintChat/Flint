@@ -73,6 +73,42 @@ class ResolveSonarCoverageTests(unittest.TestCase):
         self.assertEqual(result, {})
         self.assertEqual(lookup.call_count, 2)
 
+    def test_unfinished_backend_remains_pending_after_discovery_grace(self):
+        pending_runs = {
+            "workflow_runs": [
+                {
+                    "id": 31,
+                    "name": "Backend",
+                    "head_sha": "a" * 40,
+                    "status": "in_progress",
+                    "conclusion": None,
+                    "run_started_at": "2026-12-31T00:00:00Z",
+                }
+            ]
+        }
+        completed_runs = {
+            "workflow_runs": [
+                {
+                    "id": 31,
+                    "name": "Backend",
+                    "head_sha": "a" * 40,
+                    "status": "completed",
+                    "conclusion": "success",
+                    "run_started_at": "2026-12-31T00:00:00Z",
+                }
+            ]
+        }
+        artifacts = {"artifacts": [{"name": "backend-verification-31", "expired": False}]}
+        with patch.object(
+            MODULE, "api", side_effect=[pending_runs, completed_runs, artifacts]
+        ):
+            result = MODULE.resolve(
+                deadline_seconds=30,
+                discovery_grace_seconds=0,
+                sleep_fn=lambda _: None,
+            )
+        self.assertEqual(result["backend_run_id"], "31")
+
 
 if __name__ == "__main__":
     unittest.main()

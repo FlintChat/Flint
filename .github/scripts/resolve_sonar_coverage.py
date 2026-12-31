@@ -73,7 +73,7 @@ def resolve(
             for key, (workflow, prefix) in ARTIFACTS.items():
                 run = latest_run(runs, workflow)
                 if run is None:
-                    pending = time.monotonic() < discovery_deadline
+                    pending = pending or time.monotonic() < discovery_deadline
                     continue
                 if run.get("status") != "completed":
                     pending = True

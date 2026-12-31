@@ -65,6 +65,7 @@ class SonarCoverageHelperTests(unittest.TestCase):
         workflow = Path(".github/workflows/sonarqube.yml").read_text(encoding="utf-8")
         self.assertIn("Download backend verification artifact", workflow)
         self.assertIn("steps.coverage-artifacts.outputs.backend_run_id", workflow)
+        self.assertIn("steps.coverage-artifacts.outputs.backend_artifact_name", workflow)
         self.assertIn("${{ runner.temp }}/backend-verification", workflow)
 
 

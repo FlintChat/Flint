@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -107,10 +108,12 @@ class ReleaseGateTests(unittest.TestCase):
         transition = importlib.util.module_from_spec(transition_spec)
         assert transition_spec.loader
         transition_spec.loader.exec_module(transition)
-        self.assertFalse(transition.windows_transition_allows_publish(True, None))
-        self.assertFalse(transition.windows_transition_allows_publish(True, "false"))
-        self.assertTrue(transition.windows_transition_allows_publish(True, "true"))
-        self.assertTrue(transition.windows_transition_allows_publish(False, None))
+        thumb = "62BEABA6D7F0D164589744CB981F846EA7C151F1"
+        self.assertFalse(transition.windows_transition_allows_publish(True, None, thumb))
+        self.assertFalse(transition.windows_transition_allows_publish(True, "true", thumb))
+        self.assertFalse(transition.windows_transition_allows_publish(True, "3D7149FD66EA7AE23FA2EFFFC65DD20708064832", thumb))
+        self.assertTrue(transition.windows_transition_allows_publish(True, thumb, thumb))
+        self.assertTrue(transition.windows_transition_allows_publish(False, None, thumb))
 
     def test_windows_transition_gate_precedes_publish_steps(self):
         workflow = (ROOT / ".github/workflows/release-after-green.yml").read_text(encoding="utf-8")
@@ -123,3 +126,11 @@ class ReleaseGateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_signing_thumbprint_matches_trust_and_workflows(self):
+        trust = json.loads((ROOT / "screenshare/update-core/update-trust.json").read_text(encoding="utf-8"))
+        thumb = trust["windowsPublisher"]["thumbprints"][-1]
+        self.assertEqual(thumb, "62BEABA6D7F0D164589744CB981F846EA7C151F1")
+        for path in (".github/workflows/release-after-green.yml", ".github/workflows/server-windows-signing-smoke.yml", ".github/scripts/configure-release-runner.py"):
+            self.assertIn(thumb, (ROOT / path).read_text(encoding="utf-8"))

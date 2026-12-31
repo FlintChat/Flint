@@ -1,10 +1,18 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
+from unittest.mock import patch
 
-from scripts.sonar_coverage_helpers import filter_compile_commands, prune_jacoco_report, prune_jacoco_reports
+from scripts.sonar_coverage_helpers import (
+    _validated_path,
+    filter_compile_commands,
+    main,
+    prune_jacoco_report,
+    prune_jacoco_reports,
+)
 
 
 class SonarCoverageHelperTests(unittest.TestCase):
@@ -27,6 +35,22 @@ class SonarCoverageHelperTests(unittest.TestCase):
     def test_compile_database_rejects_internal_only_database(self):
         with self.assertRaises(ValueError):
             filter_compile_commands([{"arguments": ["clang", "-cc1"]}])
+
+    def test_cli_rejects_traversal_and_writes_validated_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            input_path = root / "compile.json"
+            output_path = root / "filtered.json"
+            input_path.write_text(json.dumps([{"arguments": ["clang++", "-c", "x.cpp"]}]), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _validated_path(Path("..") / "outside.json", must_exist=False)
+            with patch.object(
+                sys,
+                "argv",
+                ["sonar_coverage_helpers", "filter-compile-commands", str(input_path), str(output_path)],
+            ):
+                self.assertEqual(main(), 0)
+            self.assertIn("clang++", output_path.read_text(encoding="utf-8"))
 
     def test_compile_database_removes_clang_internal_plugin_and_output_flags(self):
         entry = {

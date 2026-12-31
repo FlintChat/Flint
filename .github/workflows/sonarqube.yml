@@ -363,6 +363,8 @@ jobs:
       - name: Generate coverage for CI Python helpers
         shell: bash
         run: |
+          # Keep the helper sources in sonar-project.properties so this report
+          # covers the CI logic changed in the pull request.
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check --no-input \
             --only-binary=:all: 'coverage==7.18.1'

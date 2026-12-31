@@ -21,6 +21,14 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         self.assertIn("paths:", pull_request)
         self.assertIn('      - "sonar-project.properties"', pull_request)
 
+    def test_sonar_main_scope_requires_all_producers_for_pushes(self):
+        text = Path(".github/workflows/sonarqube.yml").read_text(encoding="utf-8")
+        scope = text.split("- name: Determine coverage producer applicability", 1)[1]
+        self.assertIn('if [ "${GITHUB_EVENT_NAME}" != pull_request ]; then', scope)
+        self.assertIn("backend=true", scope)
+        self.assertIn("android=true", scope)
+        self.assertIn("screenshare=true", scope)
+
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
         for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):
             text = Path(path).read_text(encoding="utf-8")

@@ -67,18 +67,20 @@ def prune_jacoco_report(report: Path, source_roots: list[Path]) -> set[str]:
     return prune_jacoco_reports([report], source_roots)
 
 
-def _validated_path(value: Path, *, must_exist: bool) -> Path:
+def _validated_path(value: Path, *, must_exist: bool, must_be_file: bool = False) -> Path:
     """Resolve a CLI path and reject traversal components before file access."""
     if any(part == ".." for part in value.parts):
         raise ValueError(f"path traversal is not allowed: {value}")
     resolved = value.expanduser().resolve(strict=must_exist)
-    if must_exist and not resolved.is_file():
+    if must_exist and not resolved.exists():
+        raise ValueError(f"path does not exist: {resolved}")
+    if must_be_file and not resolved.is_file():
         raise ValueError(f"expected a regular file: {resolved}")
     return resolved
 
 
 def _run_filter_compile_commands(args: argparse.Namespace) -> int:
-    input_path = _validated_path(args.input, must_exist=True)
+    input_path = _validated_path(args.input, must_exist=True, must_be_file=True)
     output_path = _validated_path(args.output, must_exist=False)
     if input_path == output_path:
         raise ValueError("input and output paths must be different")
@@ -91,7 +93,7 @@ def _run_filter_compile_commands(args: argparse.Namespace) -> int:
 
 
 def _run_prune_jacoco(args: argparse.Namespace) -> int:
-    reports = [_validated_path(report, must_exist=True) for report in args.reports]
+    reports = [_validated_path(report, must_exist=True, must_be_file=True) for report in args.reports]
     source_roots = [_validated_path(root, must_exist=True) for root in args.source_root]
     removed = prune_jacoco_reports(reports, source_roots)
     print(f"Removed {len(removed)} external JaCoCo entries")

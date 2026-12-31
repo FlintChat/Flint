@@ -10,7 +10,7 @@ on:
       - "sonar-project.properties"
       - ".cargo/**"
   push:
-    branches: [integration]
+    branches: [main, integration]
     paths:
       - "screenshare/android/**"
       - "screenshare/src/**"

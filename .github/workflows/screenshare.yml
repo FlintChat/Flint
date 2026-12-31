@@ -10,7 +10,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
   push:
-    branches: [integration]
+    branches: [main, integration]
     paths:
       - "screenshare/**"
       - ".cargo/**"

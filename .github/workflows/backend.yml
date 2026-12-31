@@ -11,7 +11,7 @@ on:
       - ".github/workflows/sonarqube.yml"
       - "sonar-project.properties"
   push:
-    branches: [integration, agent/backend]
+    branches: [main, integration, agent/backend]
     paths:
       - "server/**"
       - "contracts/**"

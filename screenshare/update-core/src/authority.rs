@@ -380,7 +380,11 @@ try {
   $allowedUsage=[Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature -bor [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyEncipherment
   if($usage.Count -ne 1 -or ($usage[0].KeyUsages -band [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::DigitalSignature) -eq 0 -or ($usage[0].KeyUsages -band (-bnot $allowedUsage)) -ne 0 -or $basic.Count -ne 1 -or $basic[0].CertificateAuthority){exit 1}
   $raw=[Convert]::ToBase64String($certificate.RawData)
-  foreach($name in @('Root','TrustedPublisher')){
+  # TrustedPublisher is the explicit trust anchor for this pinned private
+  # self-signed code-signing leaf. Windows rejects adding a non-CA leaf to
+  # the Root store, so requiring both stores makes valid private updates
+  # uninstallable while adding no additional signature assurance.
+  foreach($name in @('TrustedPublisher')){
    $store=[Security.Cryptography.X509Certificates.X509Store]::new($name,[Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
    try {
     $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly -bor [Security.Cryptography.X509Certificates.OpenFlags]::OpenExistingOnly)

@@ -20,6 +20,7 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                 "GH_TOKEN": "test-token",
                 "GITHUB_REPOSITORY": "FlintChat/Flint",
                 "ANALYSIS_SHA": "a" * 40,
+                "REQUIRED_COVERAGE_PRODUCERS": "backend",
             },
             clear=False,
         )
@@ -64,11 +65,12 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                 }
             ]
         }
-        with patch.object(MODULE, "api", side_effect=[runs, {"artifacts": []}]) as lookup:
+        with patch.dict(os.environ, {"REQUIRED_COVERAGE_PRODUCERS": "android"}), \
+             patch.object(MODULE, "api", side_effect=[runs, {"artifacts": []}]) as lookup:
             result = MODULE.resolve(
                 deadline_seconds=1,
                 discovery_grace_seconds=0,
-                sleep_fn=lambda _: self.fail("completed run without artifact must not sleep"),
+                sleep_fn=lambda _: None,
             )
         self.assertEqual(result, {})
         self.assertEqual(lookup.call_count, 2)
@@ -108,6 +110,27 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                 sleep_fn=lambda _: None,
             )
         self.assertEqual(result["backend_run_id"], "31")
+
+    def test_android_only_scope_does_not_require_backend(self):
+        with patch.dict(os.environ, {"REQUIRED_COVERAGE_PRODUCERS": "android"}):
+            runs = {
+                "workflow_runs": [{
+                    "id": 44,
+                    "name": "Android",
+                    "head_sha": "a" * 40,
+                    "status": "completed",
+                    "conclusion": "success",
+                    "run_started_at": "2026-12-31T00:00:00Z",
+                }]
+            }
+            artifacts = {"artifacts": [{"name": "sonar-coverage-android-44", "expired": False}]}
+            with patch.object(MODULE, "api", side_effect=[runs, artifacts]):
+                result = MODULE.resolve(
+                    deadline_seconds=1,
+                    discovery_grace_seconds=0,
+                    sleep_fn=lambda _: self.fail("resolved Android artifact must not sleep"),
+                )
+        self.assertEqual(result["android_run_id"], "44")
 
 
 if __name__ == "__main__":

@@ -60,6 +60,8 @@ def resolve(
         return {}
 
     base = f"https://api.github.com/repos/{repository}"
+    configured = os.environ.get("REQUIRED_COVERAGE_PRODUCERS", "backend,android,screenshare")
+    required = {item.strip() for item in configured.split(",") if item.strip()}
     started = time.monotonic()
     deadline = started + deadline_seconds
     discovery_deadline = started + discovery_grace_seconds
@@ -71,6 +73,8 @@ def resolve(
             resolved: dict[str, str] = {}
             pending = False
             for key, (workflow, prefix) in ARTIFACTS.items():
+                if key not in required:
+                    continue
                 run = latest_run(runs, workflow)
                 if run is None:
                     pending = pending or time.monotonic() < discovery_deadline
@@ -90,7 +94,7 @@ def resolve(
                     and str(artifact.get("name", "")).startswith(prefix)
                 ]
                 if not candidates:
-                    continue
+                    return {}
                 artifact = max(candidates, key=lambda item: item.get("created_at", ""))
                 resolved[f"{key}_run_id"] = str(run["id"])
                 resolved[f"{key}_artifact_name"] = artifact["name"]
@@ -103,7 +107,10 @@ def resolve(
                     with open(output, "a", encoding="utf-8") as stream:
                         for key, value in resolved.items():
                             stream.write(f"{key}={value}\n")
-            if not pending:
+            if not pending and all(
+                f"{key}_run_id" in resolved and f"{key}_artifact_name" in resolved
+                for key in required
+            ):
                 return resolved
         except (HTTPError, URLError, TimeoutError, KeyError) as error:
             print(f"Coverage artifact lookup failed: {error}. Retrying within the bounded deadline.")

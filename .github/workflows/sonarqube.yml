@@ -132,6 +132,31 @@ jobs:
           testClasses
           :compose:app:compileDebugAndroidTestJavaWithJavac
 
+      - name: Determine exact-SHA coverage producers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" != pull_request ]; then
+            required='backend,android,screenshare'
+          else
+            changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
+            required=''
+            if grep -Eq '^(server/|contracts/|infra/|compose)' <<<"${changed_files}"; then
+              required='backend'
+            fi
+            if grep -Eq '^(screenshare/android/|screenshare/src/|screenshare/ui/|\.cargo/)' <<<"${changed_files}"; then
+              required="${required:+${required},}android"
+            fi
+            if grep -Eq '^screenshare/' <<<"${changed_files}"; then
+              required="${required:+${required},}screenshare"
+            fi
+            if grep -Eq '^((\.github/workflows/sonarqube\.yml)|sonar-project\.properties)$' <<<"${changed_files}"; then
+              required='backend,android,screenshare'
+            fi
+          fi
+          echo "REQUIRED_COVERAGE_PRODUCERS=${required}" >> "${GITHUB_ENV}"
+          echo "Required coverage producers: ${required:-none}"
+
       - name: Locate matching exact-SHA coverage artifacts
         id: coverage-artifacts
         shell: bash
@@ -259,11 +284,18 @@ jobs:
         run: |
           set -euo pipefail
           missing=()
-          for report in .sonar/backend-coverage.xml .sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json; do
-            if [ ! -s "$report" ]; then missing+=("$report"); fi
-          done
-          jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
-          if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
+          if [[ ",${REQUIRED_COVERAGE_PRODUCERS}," == *,backend,* ]] && [ ! -s .sonar/backend-coverage.xml ]; then
+            missing+=(".sonar/backend-coverage.xml")
+          fi
+          if [[ ",${REQUIRED_COVERAGE_PRODUCERS}," == *,screenshare,* ]]; then
+            for report in .sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json; do
+              if [ ! -s "$report" ]; then missing+=("$report"); fi
+            done
+          fi
+          if [[ ",${REQUIRED_COVERAGE_PRODUCERS}," == *,android,* ]]; then
+            jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
+            if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
+          fi
           if [ "${#missing[@]}" -gt 0 ]; then
             printf 'Missing required exact-SHA coverage artifact(s): %s\n' "${missing[*]}" >&2
             exit 1
@@ -272,13 +304,15 @@ jobs:
           import json
           import xml.etree.ElementTree as ET
           from pathlib import Path
-          ET.parse('.sonar/backend-coverage.xml')
-          entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
-          if not entries:
-              raise SystemExit('compile_commands.json is empty')
+          if Path('.sonar/backend-coverage.xml').exists():
+              ET.parse('.sonar/backend-coverage.xml')
+          if Path('.sonar/compile_commands.json').exists():
+              entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
+              if not entries:
+                  raise SystemExit('compile_commands.json is empty')
           PY
-          grep -q '^SF:' .sonar/rust-coverage.lcov
-          grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
+          if [ -f .sonar/rust-coverage.lcov ]; then grep -q '^SF:' .sonar/rust-coverage.lcov; fi
+          if [ -f .sonar/native-file-drop.llvm-cov.txt ]; then grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt; fi
           echo "Complete exact-SHA coverage set is present"
 
       - name: Prepare scanner arguments

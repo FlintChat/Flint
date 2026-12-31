@@ -26,7 +26,7 @@ if windows:
         if not (private / file).is_file():
             parser.error("Missing signing material in current Windows profile")
     subprocess.run(["pwsh", "-NoProfile", "-Command",
-                    r"if (!(Get-Item Cert:\CurrentUser\My\3D7149FD66EA7AE23FA2EFFFC65DD20708064832 -ErrorAction Stop).HasPrivateKey) {exit 1}"], check=True)
+                    r"if (!(Get-Item Cert:\CurrentUser\My\62BEABA6D7F0D164589744CB981F846EA7C151F1 -ErrorAction Stop).HasPrivateKey) {exit 1}"], check=True)
 elif os.geteuid() == 0:
     parser.error("Use a dedicated non-root account")
 labels = "flint-release" if windows else "flint-release,flint-publisher"

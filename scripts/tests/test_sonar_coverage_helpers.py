@@ -79,6 +79,13 @@ class SonarCoverageHelperTests(unittest.TestCase):
         self.assertIn("**/tests/**/*.py", patterns)
         self.assertFalse(any(pattern.endswith(".cpp") for pattern in patterns))
 
+    def test_coverage_helpers_are_in_the_configured_source_scope(self):
+        properties = Path("sonar-project.properties").read_text(encoding="utf-8")
+        source_line = next(line for line in properties.splitlines() if line.startswith("sonar.sources="))
+        sources = set(source_line.split("=", 1)[1].split(","))
+        self.assertIn("scripts/sonar_coverage_helpers.py", sources)
+        self.assertIn(".github/scripts/release_gate.py", sources)
+
 
 if __name__ == "__main__":
     unittest.main()

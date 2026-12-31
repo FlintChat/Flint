@@ -47,7 +47,8 @@ class ReleaseGateTests(unittest.TestCase):
              patch.object(gate, "_successful_runs", return_value=runs):
             with self.assertRaisesRegex(gate.GateError, "Required workflow failed"):
                 gate.verify(
-                    Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token"
+                    Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
+                    wait_seconds=30,
                 )
 
     def test_verify_fails_after_missing_workflow_grace_period(self):
@@ -56,7 +57,8 @@ class ReleaseGateTests(unittest.TestCase):
              patch.object(gate, "changed_files", return_value=["server/src/main.py"]), \
              patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
              patch.object(gate, "_successful_runs", return_value=[]), \
-             patch.object(gate.time, "monotonic", side_effect=[10, 0, 10]):
+             patch.object(gate.time, "monotonic", side_effect=[0, 0, 5]), \
+             patch.object(gate.time, "sleep"):
             with self.assertRaisesRegex(gate.GateError, "did not appear"):
                 gate.verify(
                     Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",

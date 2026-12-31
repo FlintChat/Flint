@@ -55,6 +55,17 @@ class SonarCoverageHelperTests(unittest.TestCase):
         self.assertFalse(any(pattern.endswith(".cpp") for pattern in patterns))
         exclusions = next(line for line in properties.splitlines() if line.startswith("sonar.test.exclusions="))
         self.assertIn("screenshare/tests/native_file_drop.cpp", exclusions.split("=", 1)[1].split(","))
+        sources = next(line for line in properties.splitlines() if line.startswith("sonar.sources="))
+        self.assertIn("screenshare/tests/native_file_drop.cpp", sources)
+        self.assertNotIn("screenshare/tests/native_file_drop.cpp", next(
+            line for line in properties.splitlines() if line.startswith("sonar.exclusions=")
+        ))
+
+    def test_sonar_workflow_consumes_resolved_backend_artifact(self):
+        workflow = Path(".github/workflows/sonarqube.yml").read_text(encoding="utf-8")
+        self.assertIn("Download backend verification artifact", workflow)
+        self.assertIn("steps.coverage-artifacts.outputs.backend_run_id", workflow)
+        self.assertIn("${{ runner.temp }}/backend-verification", workflow)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,12 @@ def latest_run(runs: list[dict], workflow: str) -> dict | None:
     return max(matches, key=lambda run: run.get("run_started_at", ""), default=None)
 
 
-def resolve() -> dict[str, str]:
+def resolve(
+    *,
+    deadline_seconds: int = 2100,
+    discovery_grace_seconds: int = 60,
+    sleep_fn=time.sleep,
+) -> dict[str, str]:
     token = os.environ.get("GH_TOKEN", "")
     repository = os.environ["GITHUB_REPOSITORY"]
     sha = os.environ["ANALYSIS_SHA"]
@@ -55,7 +60,9 @@ def resolve() -> dict[str, str]:
         return {}
 
     base = f"https://api.github.com/repos/{repository}"
-    deadline = time.monotonic() + 2100
+    started = time.monotonic()
+    deadline = started + deadline_seconds
+    discovery_deadline = started + discovery_grace_seconds
     while time.monotonic() < deadline:
         try:
             runs = api(f"{base}/actions/runs?head_sha={sha}&per_page=100", token).get(
@@ -66,7 +73,7 @@ def resolve() -> dict[str, str]:
             for key, (workflow, prefix) in ARTIFACTS.items():
                 run = latest_run(runs, workflow)
                 if run is None:
-                    pending = True
+                    pending = time.monotonic() < discovery_deadline
                     continue
                 if run.get("status") != "completed":
                     pending = True
@@ -83,7 +90,6 @@ def resolve() -> dict[str, str]:
                     and str(artifact.get("name", "")).startswith(prefix)
                 ]
                 if not candidates:
-                    pending = True
                     continue
                 artifact = max(candidates, key=lambda item: item.get("created_at", ""))
                 resolved[f"{key}_run_id"] = str(run["id"])
@@ -101,7 +107,7 @@ def resolve() -> dict[str, str]:
                 return resolved
         except (HTTPError, URLError, TimeoutError, KeyError) as error:
             print(f"Coverage artifact lookup failed: {error}. Retrying within the bounded deadline.")
-        time.sleep(15)
+        sleep_fn(15)
 
     print("Exact-SHA coverage artifact lookup reached its bounded deadline.")
     return {}

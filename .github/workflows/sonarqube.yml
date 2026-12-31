@@ -141,6 +141,16 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 .github/scripts/resolve_sonar_coverage.py
 
+      - name: Download backend verification artifact
+        if: steps.coverage-artifacts.outputs.backend_run_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          name: ${{ steps.coverage-artifacts.outputs.backend_artifact_name }}
+          run-id: ${{ steps.coverage-artifacts.outputs.backend_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/backend-verification
+
       - name: Download Android coverage artifact
         if: steps.coverage-artifacts.outputs.android_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

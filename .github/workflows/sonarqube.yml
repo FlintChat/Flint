@@ -152,8 +152,8 @@ jobs:
           for _ in $(seq 1 6); do
             if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
               "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
-              echo 'GitHub Actions API lookup failed. SonarQube will continue without coverage.'
-              exit 0
+              echo 'GitHub Actions API lookup failed. SonarQube scan cannot continue without the exact-SHA artifact.'
+              exit 1
             fi
             run_id="$(jq -r '.workflow_runs | map(select(.name == "Backend")) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
             if [ -n "${run_id}" ]; then break; fi
@@ -161,14 +161,14 @@ jobs:
           done
 
           if [ -z "${run_id}" ]; then
-            echo 'No Backend workflow was triggered for this SHA. SonarQube will report coverage as unavailable.'
-            exit 0
+            echo 'No Backend workflow was triggered for this SHA. SonarQube scan cannot continue with incomplete coverage.'
+            exit 1
           fi
 
           for _ in $(seq 1 120); do
             if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
-              echo 'GitHub Actions API status lookup failed. SonarQube will continue without coverage.'
-              exit 0
+              echo 'GitHub Actions API status lookup failed. SonarQube scan cannot continue without the exact-SHA artifact.'
+              exit 1
             fi
             run_status="$(jq -r '.status' <<<"${run}")"
             run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
@@ -177,23 +177,23 @@ jobs:
           done
 
           if [ "${run_status}" != completed ]; then
-            echo 'Backend workflow did not complete within the bounded wait. SonarQube will report coverage as unavailable.'
-            exit 0
+            echo 'Backend workflow did not complete within the bounded wait. SonarQube scan cannot continue with incomplete coverage.'
+            exit 1
           fi
           if [ "${run_conclusion}" != success ]; then
-            echo "Backend workflow concluded ${run_conclusion}. SonarQube will report coverage as unavailable."
-            exit 0
+            echo "Backend workflow concluded ${run_conclusion}. SonarQube scan cannot continue with incomplete coverage."
+            exit 1
           fi
 
           if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
             "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
-            echo 'GitHub Actions API artifact lookup failed. SonarQube will continue without coverage.'
-            exit 0
+            echo 'GitHub Actions API artifact lookup failed. SonarQube scan cannot continue without the exact-SHA artifact.'
+            exit 1
           fi
           artifact_name="$(jq -r '.artifacts | map(select(.expired == false and (.name | startswith("backend-verification-")))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
           if [ -z "${artifact_name}" ]; then
-            echo 'Backend verification artifact is unavailable. SonarQube will report coverage as unavailable.'
-            exit 0
+            echo 'Backend verification artifact is unavailable. SonarQube scan cannot continue with incomplete coverage.'
+            exit 1
           fi
           echo "run_id=${run_id}" >> "${GITHUB_OUTPUT}"
           echo "artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
@@ -230,46 +230,46 @@ jobs:
             for _ in $(seq 1 6); do
               if ! runs="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
                 "${api}/actions/runs?head_sha=${ANALYSIS_SHA}&per_page=100")"; then
-                echo "${workflow_name} API lookup failed. Coverage will be unavailable."
-                return 0
+                echo "${workflow_name} API lookup failed. SonarQube scan cannot continue with incomplete coverage."
+                return 1
               fi
               run_id="$(jq -r --arg name "$workflow_name" \
                 '.workflow_runs | map(select(.name == $name)) | sort_by(.run_started_at) | if length > 0 then .[-1].id else empty end' <<<"${runs}")"
               if [ -n "${run_id}" ]; then break; fi
-              if (( SECONDS >= deadline )); then return 0; fi
+              if (( SECONDS >= deadline )); then return 1; fi
               sleep 10
             done
             if [ -z "${run_id}" ]; then
               echo "No ${workflow_name} workflow was triggered for ${ANALYSIS_SHA}."
-              return 0
+              return 1
             fi
             for _ in $(seq 1 120); do
               local run
               if ! run="$(curl --fail-with-body --silent --show-error "${auth[@]}" "${api}/actions/runs/${run_id}")"; then
-                echo "${workflow_name} status lookup failed. Coverage will be unavailable."
-                return 0
+                echo "${workflow_name} status lookup failed. SonarQube scan cannot continue with incomplete coverage."
+                return 1
               fi
               run_status="$(jq -r '.status' <<<"${run}")"
               run_conclusion="$(jq -r '.conclusion // empty' <<<"${run}")"
               if [ "${run_status}" = completed ]; then break; fi
-              if (( SECONDS >= deadline )); then return 0; fi
+              if (( SECONDS >= deadline )); then return 1; fi
               sleep 15
             done
             if [ "${run_status}" != completed ] || [ "${run_conclusion}" != success ]; then
               echo "${workflow_name} run ${run_id} did not finish successfully."
-              return 0
+              return 1
             fi
             local artifacts artifact_name
             if ! artifacts="$(curl --fail-with-body --silent --show-error "${auth[@]}" \
               "${api}/actions/runs/${run_id}/artifacts?per_page=100")"; then
-              echo "${workflow_name} artifact lookup failed. Coverage will be unavailable."
-              return 0
+              echo "${workflow_name} artifact lookup failed. SonarQube scan cannot continue with incomplete coverage."
+              return 1
             fi
             artifact_name="$(jq -r --arg prefix "$artifact_prefix" \
               '.artifacts | map(select(.expired == false and (.name | startswith($prefix)))) | sort_by(.created_at) | if length > 0 then .[-1].name else empty end' <<<"${artifacts}")"
             if [ -z "${artifact_name}" ]; then
               echo "${workflow_name} has no unexpired ${artifact_prefix} artifact."
-              return 0
+              return 1
             fi
             echo "${output_prefix}_run_id=${run_id}" >> "${GITHUB_OUTPUT}"
             echo "${output_prefix}_artifact_name=${artifact_name}" >> "${GITHUB_OUTPUT}"
@@ -369,8 +369,8 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/backend-verification"
           coverage="$(find "${RUNNER_TEMP}/backend-verification" -type f -name coverage.xml -print -quit)"
           if [ -z "${coverage}" ]; then
-            echo 'Backend artifact did not contain coverage.xml. SonarQube will report coverage as unavailable.'
-            exit 0
+            echo 'Backend artifact did not contain coverage.xml. SonarQube scan cannot continue with incomplete coverage.'
+            exit 1
           fi
           cp "${coverage}" .sonar/backend-coverage.xml
           python3 - <<'PY'
@@ -396,6 +396,32 @@ jobs:
           PY
           echo 'Backend coverage imported from the matching CI artifact.'
 
+      - name: Require complete exact-SHA coverage set
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for report in .sonar/backend-coverage.xml .sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json; do
+            if [ ! -s "$report" ]; then missing+=("$report"); fi
+          done
+          jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
+          if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing required exact-SHA coverage artifact(s): %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          ET.parse('.sonar/backend-coverage.xml')
+          entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
+          if not entries:
+              raise SystemExit('compile_commands.json is empty')
+          PY
+          grep -q '^SF:' .sonar/rust-coverage.lcov
+          grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
+          echo "Complete exact-SHA coverage set is present"
       - name: Prepare scanner arguments
         id: scanner-args
         shell: bash

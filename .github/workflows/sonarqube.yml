@@ -137,17 +137,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_EVENT_NAME}" = pull_request ]; then
-            changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
+          if [ "${GITHUB_EVENT_NAME}" != pull_request ]; then
+            backend=true
+            android=true
+            screenshare=true
           else
-            changed_files="$(git diff-tree --no-commit-id --name-only -r "${ANALYSIS_SHA}")"
+            changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
+            backend=false
+            android=false
+            screenshare=false
+            if grep -Eq '^(server/|contracts/|infra/|compose)' <<<"${changed_files}"; then backend=true; fi
+            if grep -Eq '^(screenshare/android/|screenshare/ui/|gradle/|.*\.gradle$|gradle\.properties$)' <<<"${changed_files}"; then android=true; fi
+            if grep -Eq '^(screenshare/|\.cargo/|Cargo\.toml$|Cargo\.lock$)' <<<"${changed_files}"; then screenshare=true; fi
           fi
-          backend=false
-          android=false
-          screenshare=false
-          if grep -Eq '^(server/|contracts/|infra/|compose)' <<<"${changed_files}"; then backend=true; fi
-          if grep -Eq '^(screenshare/android/|screenshare/ui/|gradle/|.*\.gradle$|gradle\.properties$)' <<<"${changed_files}"; then android=true; fi
-          if grep -Eq '^(screenshare/|\.cargo/|Cargo\.toml$|Cargo\.lock$)' <<<"${changed_files}"; then screenshare=true; fi
           echo "backend_required=${backend}" >> "${GITHUB_OUTPUT}"
           echo "android_required=${android}" >> "${GITHUB_OUTPUT}"
           echo "screenshare_required=${screenshare}" >> "${GITHUB_OUTPUT}"

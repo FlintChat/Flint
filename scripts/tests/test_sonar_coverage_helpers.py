@@ -29,8 +29,11 @@ class SonarCoverageHelperTests(unittest.TestCase):
             ]
         }
         internal = {"arguments": ["clang", "-cc1", "-triple", "x86_64"]}
-        filtered = filter_compile_commands([driver, internal])
+        second_driver = {"arguments": ["clang++-21", "-c", "other.cpp"]}
+        filtered = filter_compile_commands([driver, second_driver, internal])
+        self.assertEqual(len(filtered), 2)
         self.assertEqual(filtered[0]["arguments"], ["clang++-21", "-c", "native_file_drop.cpp"])
+        self.assertEqual(filtered[1]["arguments"], ["clang++-21", "-c", "other.cpp"])
 
     def test_compile_database_rejects_internal_only_database(self):
         with self.assertRaises(ValueError):

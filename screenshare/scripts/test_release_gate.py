@@ -45,11 +45,12 @@ class ReleaseGateTests(unittest.TestCase):
              patch.object(gate, "changed_files", return_value=["server/src/main.py"]), \
              patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
              patch.object(gate, "_successful_runs", return_value=runs):
-            with self.assertRaisesRegex(gate.GateError, "Required workflow failed"):
+            with patch.object(gate.time, "sleep") as sleep, self.assertRaisesRegex(gate.GateError, "Required workflow failed"):
                 gate.verify(
                     Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
                     wait_seconds=30,
                 )
+            sleep.assert_not_called()
 
     def test_verify_fails_after_missing_workflow_grace_period(self):
         release_sha = "a" * 40
@@ -58,12 +59,29 @@ class ReleaseGateTests(unittest.TestCase):
              patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
              patch.object(gate, "_successful_runs", return_value=[]), \
              patch.object(gate.time, "monotonic", side_effect=[0, 0, 5]), \
-             patch.object(gate.time, "sleep"):
+             patch.object(gate.time, "sleep") as sleep:
             with self.assertRaisesRegex(gate.GateError, "did not appear"):
                 gate.verify(
                     Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
                     wait_seconds=5,
                 )
+            sleep.assert_called_once()
+
+    def test_verify_queued_workflow_can_outlive_missing_grace_and_then_succeed(self):
+        release_sha = "a" * 40
+        queued = [self._run("Backend", ""), self._run("Integration"), self._run("Test evidence structure")]
+        queued[0]["status"] = "in_progress"
+        with patch.object(gate, "_git", return_value=release_sha), \
+             patch.object(gate, "changed_files", return_value=["server/src/main.py"]), \
+             patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
+             patch.object(gate, "_successful_runs", side_effect=[queued, [self._run("Backend"), self._run("Integration"), self._run("Test evidence structure")]]), \
+             patch.object(gate.time, "monotonic", side_effect=[0, 0, 200, 200]), \
+             patch.object(gate.time, "sleep"):
+            result = gate.verify(
+                Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
+                wait_seconds=900,
+            )
+        self.assertTrue(result["ready"])
 
     def test_scope_keeps_platforms_selective(self):
         scope = gate.classify_paths(["screenshare/android/app/src/Main.kt"])

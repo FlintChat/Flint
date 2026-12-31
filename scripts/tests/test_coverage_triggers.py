@@ -23,6 +23,16 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         without_main = push.replace("branches: [main, integration]", "branches: [integration]")
         self.assertNotIn("branches: [main, integration]", without_main)
 
+    def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
+        for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):
+            text = Path(path).read_text(encoding="utf-8")
+            self.assertIn("steps.", text)
+            self.assertIn("cache-hit != 'true'", text)
+            self.assertIn("refs/heads/main", text)
+            self.assertIn("refs/heads/integration", text)
+            self.assertIn("github.event_name == 'workflow_dispatch'", text)
+            self.assertIn("github.event_name == 'push'", text)
+
 
 if __name__ == "__main__":
     unittest.main()

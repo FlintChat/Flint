@@ -206,8 +206,8 @@ jobs:
           mkdir -p "${RUNNER_TEMP}/backend-verification"
           coverage="$(find "${RUNNER_TEMP}/backend-verification" -type f -name coverage.xml -print -quit)"
           if [ -z "${coverage}" ]; then
-            echo 'Backend artifact did not contain coverage.xml. SonarQube will report coverage as unavailable.'
-            exit 0
+            echo 'Backend artifact did not contain coverage.xml. SonarQube scan cannot continue with incomplete coverage.'
+            exit 1
           fi
           cp "${coverage}" .sonar/backend-coverage.xml
           python3 - <<'PY'
@@ -233,13 +233,67 @@ jobs:
           PY
           echo 'Backend coverage imported from the matching CI artifact.'
 
+      - name: Generate coverage for CI Python helpers
+        shell: bash
+        run: |
+          # Keep the helper sources in sonar-project.properties so this report
+          # covers the CI logic changed in the pull request.
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check --no-input \
+            --only-binary=:all: 'coverage==7.18.1'
+          python3 -m coverage erase
+          python3 -m coverage run --branch --source=.github/scripts,scripts \
+            -m unittest discover -s scripts/tests -p 'test_coverage_triggers.py'
+          python3 -m coverage run --append --branch --source=.github/scripts,scripts \
+            screenshare/scripts/test_release_gate.py
+          python3 -m coverage run --append --branch --source=.github/scripts,scripts \
+            -m unittest discover -s scripts/tests -p 'test_sonar_coverage_helpers.py'
+          python3 -m coverage xml \
+            --include=.github/scripts/release_gate.py,scripts/sonar_coverage_helpers.py \
+            -o .sonar/ci-python-coverage.xml
+          test -s .sonar/ci-python-coverage.xml
+
+      - name: Require complete exact-SHA coverage set
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for report in .sonar/backend-coverage.xml .sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json; do
+            if [ ! -s "$report" ]; then missing+=("$report"); fi
+          done
+          jacoco_count="$(find .sonar/jacoco -type f -name '*.xml' -size +0c -print | wc -l)"
+          if [ "$jacoco_count" -eq 0 ]; then missing+=(".sonar/jacoco/*.xml"); fi
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing required exact-SHA coverage artifact(s): %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          ET.parse('.sonar/backend-coverage.xml')
+          entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
+          if not entries:
+              raise SystemExit('compile_commands.json is empty')
+          PY
+          grep -q '^SF:' .sonar/rust-coverage.lcov
+          grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
+          echo "Complete exact-SHA coverage set is present"
+
       - name: Prepare scanner arguments
         id: scanner-args
         shell: bash
         run: |
           extra=''
+          python_reports=''
           if [ -f .sonar/backend-coverage.xml ]; then
-            extra='-Dsonar.python.coverage.reportPaths=.sonar/backend-coverage.xml'
+            python_reports='.sonar/backend-coverage.xml'
+          fi
+          if [ -f .sonar/ci-python-coverage.xml ]; then
+            python_reports="${python_reports:+${python_reports},}.sonar/ci-python-coverage.xml"
+          fi
+          if [ -n "${python_reports}" ]; then
+            extra="-Dsonar.python.coverage.reportPaths=${python_reports}"
           fi
           if [ -f .sonar/rust-coverage.lcov ]; then
             extra="${extra} -Dsonar.rust.lcov.reportPaths=.sonar/rust-coverage.lcov"

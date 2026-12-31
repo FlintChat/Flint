@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -13,6 +14,75 @@ spec.loader.exec_module(gate)
 
 
 class ReleaseGateTests(unittest.TestCase):
+    @staticmethod
+    def _verify_pull(source_sha: str = "b" * 40, number: int = 442) -> dict:
+        return {
+            "number": number,
+            "head": {"sha": source_sha, "ref": "fix/coverage"},
+            "user": {"login": "socir9"},
+        }
+
+    @staticmethod
+    def _run(name: str, conclusion: str = "success") -> dict:
+        return {
+            "id": 1,
+            "run_attempt": 1,
+            "name": name,
+            "status": "completed",
+            "conclusion": conclusion,
+            "head_branch": "fix/coverage",
+            "pull_requests": [{"number": 442}],
+        }
+
+    def test_verify_fails_fast_on_completed_required_workflow_failure(self):
+        release_sha = "a" * 40
+        runs = [
+            self._run("Backend", "failure"),
+            self._run("Integration"),
+            self._run("Test evidence structure"),
+        ]
+        with patch.object(gate, "_git", return_value=release_sha), \
+             patch.object(gate, "changed_files", return_value=["server/src/main.py"]), \
+             patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
+             patch.object(gate, "_successful_runs", return_value=runs):
+            with patch.object(gate.time, "sleep") as sleep, self.assertRaisesRegex(gate.GateError, "Required workflow failed"):
+                gate.verify(
+                    Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
+                    wait_seconds=30,
+                )
+            sleep.assert_not_called()
+
+    def test_verify_fails_after_missing_workflow_grace_period(self):
+        release_sha = "a" * 40
+        with patch.object(gate, "_git", return_value=release_sha), \
+             patch.object(gate, "changed_files", return_value=["server/src/main.py"]), \
+             patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
+             patch.object(gate, "_successful_runs", return_value=[]), \
+             patch.object(gate.time, "monotonic", side_effect=[0, 0, 5]), \
+             patch.object(gate.time, "sleep") as sleep:
+            with self.assertRaisesRegex(gate.GateError, "did not appear"):
+                gate.verify(
+                    Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
+                    wait_seconds=5,
+                )
+            sleep.assert_called_once()
+
+    def test_verify_queued_workflow_can_outlive_missing_grace_and_then_succeed(self):
+        release_sha = "a" * 40
+        queued = [self._run("Backend", ""), self._run("Integration"), self._run("Test evidence structure")]
+        queued[0]["status"] = "in_progress"
+        with patch.object(gate, "_git", return_value=release_sha), \
+             patch.object(gate, "changed_files", return_value=["server/src/main.py"]), \
+             patch.object(gate, "_merged_pr", return_value=self._verify_pull()), \
+             patch.object(gate, "_successful_runs", side_effect=[queued, [self._run("Backend"), self._run("Integration"), self._run("Test evidence structure")]]), \
+             patch.object(gate.time, "monotonic", side_effect=[0, 0, 200, 200]), \
+             patch.object(gate.time, "sleep"):
+            result = gate.verify(
+                Path("."), gate.REPOSITORY, release_sha, "refs/heads/main", "token",
+                wait_seconds=900,
+            )
+        self.assertTrue(result["ready"])
+
     def test_scope_keeps_platforms_selective(self):
         scope = gate.classify_paths(["screenshare/android/app/src/Main.kt"])
         self.assertFalse(scope["windows"])

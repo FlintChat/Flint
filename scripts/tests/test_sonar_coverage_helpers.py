@@ -1,21 +1,97 @@
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 import xml.etree.ElementTree as ET
+from unittest.mock import patch
 
-from scripts.sonar_coverage_helpers import filter_compile_commands, prune_jacoco_report, prune_jacoco_reports
+from scripts.sonar_coverage_helpers import (
+    _validated_path,
+    filter_compile_commands,
+    main,
+    prune_jacoco_report,
+    prune_jacoco_reports,
+)
 
 
 class SonarCoverageHelperTests(unittest.TestCase):
     def test_compile_database_keeps_driver_and_drops_internal_cc1(self):
-        driver = {"arguments": ["clang++-21", "-c", "native_file_drop.cpp"]}
+        driver = {
+            "arguments": [
+                "clang++-21",
+                "-c",
+                "-fprofile-instr-generate=/tmp/a.profraw",
+                "-fcoverage-mapping",
+                "-o",
+                "/tmp/a.so",
+                "native_file_drop.cpp",
+            ]
+        }
         internal = {"arguments": ["clang", "-cc1", "-triple", "x86_64"]}
-        self.assertEqual(filter_compile_commands([driver, internal]), [driver])
+        second_driver = {"arguments": ["clang++-21", "-c", "other.cpp"]}
+        filtered = filter_compile_commands([driver, second_driver, internal])
+        self.assertEqual(len(filtered), 2)
+        self.assertEqual(filtered[0]["arguments"], ["clang++-21", "-c", "native_file_drop.cpp"])
+        self.assertEqual(filtered[1]["arguments"], ["clang++-21", "-c", "other.cpp"])
 
     def test_compile_database_rejects_internal_only_database(self):
         with self.assertRaises(ValueError):
             filter_compile_commands([{"arguments": ["clang", "-cc1"]}])
+
+    def test_cli_rejects_traversal_and_writes_validated_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            input_path = root / "compile.json"
+            output_path = root / "filtered.json"
+            input_path.write_text(json.dumps([{"arguments": ["clang++", "-c", "x.cpp"]}]), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                _validated_path(Path("..") / "outside.json", must_exist=False)
+            with patch.object(
+                sys,
+                "argv",
+                ["sonar_coverage_helpers", "filter-compile-commands", str(input_path), str(output_path)],
+            ):
+                self.assertEqual(main(), 0)
+            self.assertIn("clang++", output_path.read_text(encoding="utf-8"))
+
+    def test_cli_prunes_jacoco_with_validated_directory_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source_root = root / "src"
+            source_root.mkdir()
+            report = root / "jacoco.xml"
+            report.write_text(
+                '<report><package name="external"><class name="Missing" sourcefilename="Missing.kt"/></package></report>',
+                encoding="utf-8",
+            )
+            with patch.object(
+                sys,
+                "argv",
+                [
+                    "sonar_coverage_helpers",
+                    "prune-jacoco",
+                    "--source-root",
+                    str(source_root),
+                    str(report),
+                ],
+            ):
+                self.assertEqual(main(), 0)
+            self.assertNotIn("Missing", report.read_text(encoding="utf-8"))
+
+    def test_compile_database_removes_clang_internal_plugin_and_output_flags(self):
+        entry = {
+            "arguments": [
+                "clang++-21", "-Xclang", "-load", "-Xclang", "plugin.so",
+                "-fprofile-instr-generate=/tmp/a.profraw", "-fcoverage-mapping",
+                "-MF", "/tmp/a.d", "-o", "/tmp/a.o", "-std=c++20",
+                "native_file_drop.cpp",
+            ]
+        }
+        filtered = filter_compile_commands([entry])
+        self.assertEqual(
+            filtered[0]["arguments"], ["clang++-21", "-std=c++20", "native_file_drop.cpp"]
+        )
 
     def test_empty_jacoco_report_set_is_a_noop(self):
         self.assertEqual(prune_jacoco_reports([], [Path("screenshare/android/kotlin/app/src/main")]), set())
@@ -67,6 +143,13 @@ class SonarCoverageHelperTests(unittest.TestCase):
         self.assertIn("steps.coverage-artifacts.outputs.backend_run_id", workflow)
         self.assertIn("steps.coverage-artifacts.outputs.backend_artifact_name", workflow)
         self.assertIn("${{ runner.temp }}/backend-verification", workflow)
+
+    def test_coverage_helpers_are_in_the_configured_source_scope(self):
+        properties = Path("sonar-project.properties").read_text(encoding="utf-8")
+        source_line = next(line for line in properties.splitlines() if line.startswith("sonar.sources="))
+        sources = set(source_line.split("=", 1)[1].split(","))
+        self.assertIn("scripts/sonar_coverage_helpers.py", sources)
+        self.assertIn(".github/scripts/release_gate.py", sources)
 
 
 if __name__ == "__main__":

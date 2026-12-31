@@ -220,20 +220,42 @@ def verify(
         raise GateError("Merged PR head SHA is invalid")
     required = required_workflows(scope)
     deadline = time.monotonic() + max(0, wait_seconds)
+    missing_since: float | None = None
+    missing_grace_seconds = min(180, max(0, wait_seconds))
     while True:
         runs = _successful_runs(repository, source_sha, token)
         states = _check_runs([r for r in runs if r["head_branch"] == pull["head"]["ref"]
                               and (not r["pull_requests"] or any(pr["number"] == pull["number"]
                                    for pr in r["pull_requests"]))], required)
         pending = {name: state for name, state in states.items() if state != "success"}
+        failures = {
+            name: state for name, state in pending.items()
+            if state.startswith("completed/") and state != "completed/success"
+        }
+        if failures:
+            raise GateError(
+                "Required workflow failed for the merged PR head "
+                f"{source_sha}: {json.dumps(failures, sort_keys=True)}"
+            )
         if not pending:
             break
-        if time.monotonic() >= deadline:
+        missing = {name: state for name, state in pending.items() if state == "missing"}
+        now = time.monotonic()
+        if missing:
+            missing_since = now if missing_since is None else missing_since
+            if now - missing_since >= missing_grace_seconds:
+                raise GateError(
+                    "Required workflow did not appear for the merged PR head "
+                    f"{source_sha}: {json.dumps(missing, sort_keys=True)}"
+                )
+        else:
+            missing_since = None
+        if now >= deadline:
             raise GateError(
                 "Required checks are not green for the merged PR head "
                 f"{source_sha}: {json.dumps(pending, sort_keys=True)}"
             )
-        time.sleep(min(interval_seconds, max(1, int(deadline - time.monotonic()))))
+        time.sleep(min(interval_seconds, max(1, int(deadline - now))))
 
     return {
         "ready": True,

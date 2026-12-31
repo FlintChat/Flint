@@ -117,7 +117,7 @@ jobs:
         env:
           CARGO_TARGET_DIR: C:\flint-build\target
           FLINT_RUNTIME_DIRECTORY: C:\flint-runtime\bin
-          SIGNING_CERTIFICATE_THUMBPRINT:  3D7149FD66EA7AE23FA2EFFFC65DD20708064832
+          SIGNING_CERTIFICATE_THUMBPRINT:  62BEABA6D7F0D164589744CB981F846EA7C151F1
         run: |
           $ErrorActionPreference = 'Stop'
           $out = Join-Path $env:RUNNER_TEMP "flint-windows-$env:GITHUB_RUN_ID"

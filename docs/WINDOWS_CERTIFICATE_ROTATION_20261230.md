@@ -7,7 +7,7 @@ The release workflow fails closed unless the repository variable `FLINT_WINDOWS_
 New VM thumbprint
 
 ```text
-3D7149FD66EA7AE23FA2EFFFC65DD20708064832
+62BEABA6D7F0D164589744CB981F846EA7C151F1
 ```
 
 The private key remains non-exportable in the VM CurrentUser certificate store.
@@ -20,7 +20,7 @@ Before installing the transition package on an existing Windows client, export t
 ```powershell
 Import-Certificate -FilePath .\Flint-Private-Release.cer -CertStoreLocation Cert:\CurrentUser\Root
 Import-Certificate -FilePath .\Flint-Private-Release.cer -CertStoreLocation Cert:\CurrentUser\TrustedPublisher
-Get-ChildItem Cert:\CurrentUser\Root,Cert:\CurrentUser\TrustedPublisher | Where-Object Thumbprint -eq '3D7149FD66EA7AE23FA2EFFFC65DD20708064832'
+Get-ChildItem Cert:\CurrentUser\Root,Cert:\CurrentUser\TrustedPublisher | Where-Object Thumbprint -eq '62BEABA6D7F0D164589744CB981F846EA7C151F1'
 ```
 
 Verify the thumbprint matches exactly before launching the transition installer. The installer does not import trust automatically.

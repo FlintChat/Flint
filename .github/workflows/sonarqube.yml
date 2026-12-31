@@ -300,8 +300,17 @@ jobs:
             extra="${extra} -Dsonar.rust.lcov.reportPaths=.sonar/rust-coverage.lcov"
           fi
           changed_cpp=false
-          if [ -n "${BASE_SHA}" ]; then
+          valid_base=false
+          if [[ "${BASE_SHA}" =~ ^[0-9a-f]{40}$ ]] && [[ "${BASE_SHA}" != 0000000000000000000000000000000000000000 ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            valid_base=true
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = pull_request ] && [ "${valid_base}" = true ]; then
             changed_files="$(git diff --name-only "${BASE_SHA}...${ANALYSIS_SHA}")"
+            if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
+              changed_cpp=true
+            fi
+          elif [ "${GITHUB_EVENT_NAME}" = push ] && [ "${valid_base}" = true ]; then
+            changed_files="$(git diff --name-only "${BASE_SHA}..${ANALYSIS_SHA}")"
             if grep -Eq '(^|/)[[:alnum:]_-]+\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$' <<<"${changed_files}"; then
               changed_cpp=true
             fi

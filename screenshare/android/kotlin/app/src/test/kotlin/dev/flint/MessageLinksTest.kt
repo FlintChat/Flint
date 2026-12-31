@@ -49,4 +49,23 @@ class MessageLinksTest {
         assertTrue(result.getLinkAnnotations(0, result.length).isNullOrEmpty())
     }
 
+    @Test
+    fun linkedMessageRejectsControlCharactersAndTrimsUnbalancedClosers() {
+        val body = "https://example.test/a\u202Eevil https://example.test/path))"
+        val result = linkedMessage(body, color) { error("unsafe link") }
+        val links = result.getLinkAnnotations(0, result.length).orEmpty()
+        assertEquals(1, links.size)
+        assertEquals("https://example.test/path", (links.single().item as LinkAnnotation.Url).url)
+    }
+
+    @Test
+    fun linkedMessageKeepsAdjacentLinksIndependent() {
+        val body = "https://one.test, https://two.test"
+        val result = linkedMessage(body, color) { error("callback is deferred") }
+        val links = result.getLinkAnnotations(0, result.length).orEmpty()
+        assertEquals(2, links.size)
+        assertEquals("https://one.test/", (links[0].item as LinkAnnotation.Url).url)
+        assertEquals("https://two.test/", (links[1].item as LinkAnnotation.Url).url)
+    }
+
 }

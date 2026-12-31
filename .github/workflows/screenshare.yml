@@ -272,7 +272,6 @@ jobs:
           python3 scripts/sonar_coverage_helpers.py filter-compile-commands \
             "$RUNNER_TEMP/compile_commands.json" "$RUNNER_TEMP/compile_commands.filtered.json"
           mv "$RUNNER_TEMP/compile_commands.filtered.json" "$RUNNER_TEMP/compile_commands.json"
-||||||| parent of 92896462 (fix(ci): filter Clang internal commands from compile database)
           llvm-profdata-21 merge -sparse "$RUNNER_TEMP/native-file-drop.profraw" -o "$RUNNER_TEMP/native-file-drop.profdata"
           llvm-cov-21 show "$RUNNER_TEMP/native-file-drop.so" \
             -instr-profile="$RUNNER_TEMP/native-file-drop.profdata" \

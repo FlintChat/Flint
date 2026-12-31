@@ -281,7 +281,7 @@ jobs:
             python3 - <<'PY'
             import xml.etree.ElementTree as ET
             ET.parse('.sonar/backend-coverage.xml')
-            PY
+          PY
           fi
           if [ -n "${SCREENSHARE_RUN_ID:-}" ]; then
             python3 - <<'PY'
@@ -290,7 +290,7 @@ jobs:
             entries = json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8'))
             if not entries:
                 raise SystemExit('compile_commands.json is empty')
-            PY
+          PY
             grep -q '^SF:' .sonar/rust-coverage.lcov
             grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
           fi

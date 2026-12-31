@@ -13,15 +13,13 @@ class CoverageProducerTriggerTests(unittest.TestCase):
             text = Path(path).read_text(encoding="utf-8")
             push = text.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
             self.assertIn(branch_line, push)
-            self.assertIn("sonar-project.properties", push)
+            self.assertNotIn("\n    paths:", push)
 
-    def test_push_scope_check_does_not_accept_pull_request_only_property(self):
+    def test_pull_request_scope_remains_path_aware(self):
         text = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
-        push = text.split("\n  push:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
-        without_property = push.replace('      - "sonar-project.properties"\n', "")
-        self.assertNotIn("sonar-project.properties", without_property)
-        without_main = push.replace("branches: [main, integration]", "branches: [integration]")
-        self.assertNotIn("branches: [main, integration]", without_main)
+        pull_request = text.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0]
+        self.assertIn("paths:", pull_request)
+        self.assertIn('      - "sonar-project.properties"', pull_request)
 
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
         for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):

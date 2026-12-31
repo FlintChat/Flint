@@ -12,14 +12,6 @@ on:
       - "sonar-project.properties"
   push:
     branches: [main, integration, agent/backend]
-    paths:
-      - "server/**"
-      - "contracts/**"
-      - "infra/**"
-      - "compose*.yaml"
-      - ".github/workflows/backend.yml"
-      - ".github/workflows/sonarqube.yml"
-      - "sonar-project.properties"
   workflow_dispatch:
 
 permissions:

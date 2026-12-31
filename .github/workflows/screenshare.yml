@@ -11,14 +11,6 @@ on:
       - "Cargo.lock"
   push:
     branches: [main, integration]
-    paths:
-      - "screenshare/**"
-      - ".cargo/**"
-      - ".github/workflows/screenshare.yml"
-      - ".github/workflows/sonarqube.yml"
-      - "sonar-project.properties"
-      - "Cargo.toml"
-      - "Cargo.lock"
   workflow_dispatch:
 permissions:
   contents: read

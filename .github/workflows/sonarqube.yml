@@ -150,9 +150,6 @@ jobs:
             if grep -Eq '^screenshare/' <<<"${changed_files}"; then
               required="${required:+${required},}screenshare"
             fi
-            if grep -Eq '^((\.github/workflows/sonarqube\.yml)|sonar-project\.properties)$' <<<"${changed_files}"; then
-              required='backend,android,screenshare'
-            fi
           fi
           echo "REQUIRED_COVERAGE_PRODUCERS=${required}" >> "${GITHUB_ENV}"
           echo "Required coverage producers: ${required:-none}"

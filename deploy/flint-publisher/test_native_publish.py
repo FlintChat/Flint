@@ -115,6 +115,66 @@ class PublisherTests(unittest.TestCase):
         self.assertTrue(self.send()["duplicate"])
         self.assertEqual(len(list(self.p.releases.iterdir())), 1)
 
+    def android_publisher(self, version="0.2.60", code=20260):
+        publisher = receiver.Publisher("staging", "android")
+        payload = b"apk-fixture"
+        manifest = {
+            "schema": 1,
+            "version": version,
+            "version_code": code,
+            "package": "dev.flint",
+            "abi": "arm64-v8a",
+            "min_sdk": 28,
+            "apk_signer_sha256": receiver.PIN,
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "url": publisher.base + f"releases/{version}/Flint-{version}-arm64.apk",
+        }
+        request = dict(
+            operation="publish",
+            sha="b" * 40,
+            previous=receiver.checksum(publisher.current.read_bytes()),
+            manifest=base64.b64encode(json.dumps(manifest).encode()).decode(),
+        )
+        return publisher, request, payload
+
+    def test_android_publish_is_atomic_and_idempotent_by_sha(self):
+        publisher, request, payload = self.android_publisher()
+        with patch.object(receiver, "apk_check"):
+            first = publisher.handle(request, io.BytesIO(payload))
+            self.assertFalse(first["duplicate"])
+            second = receiver.Publisher("staging", "android").handle(request, io.BytesIO(payload))
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(
+            (publisher.releases / "0.2.60" / "Flint-0.2.60-arm64.apk").read_bytes(), payload
+        )
+        self.assertEqual(
+            json.loads(publisher.current.read_text())["version_code"], 20260
+        )
+
+    def test_android_publish_rejects_stale_previous_manifest(self):
+        publisher, request, payload = self.android_publisher()
+        request["previous"] = "0" * 64
+        with patch.object(receiver, "apk_check"), self.assertRaisesRegex(ValueError, "Stale"):
+            publisher.handle(request, io.BytesIO(payload))
+        self.assertEqual([], list(publisher.releases.iterdir()))
+
+    def test_android_publish_rejects_invalid_identity_before_writing(self):
+        publisher, request, payload = self.android_publisher()
+        raw = base64.b64decode(request["manifest"])
+        manifest = json.loads(raw)
+        manifest["abi"] = "x86_64"
+        request["manifest"] = base64.b64encode(json.dumps(manifest).encode()).decode()
+        with patch.object(receiver, "apk_check"), self.assertRaisesRegex(ValueError, "Invalid mobile identity"):
+            publisher.handle(request, io.BytesIO(payload))
+        self.assertEqual([], list(publisher.releases.iterdir()))
+
+    def test_android_publish_rejects_truncated_payload(self):
+        publisher, request, payload = self.android_publisher()
+        with patch.object(receiver, "apk_check"), self.assertRaisesRegex(ValueError, "Truncated"):
+            publisher.handle(request, io.BytesIO(payload[:-1]))
+        self.assertEqual([], list(publisher.releases.iterdir()))
+
 
 if __name__ == "__main__":
     unittest.main()

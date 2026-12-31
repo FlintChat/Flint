@@ -10,7 +10,7 @@ on:
       - "sonar-project.properties"
       - ".cargo/**"
   push:
-    branches: [integration]
+    branches: [main, integration]
     paths:
       - "screenshare/android/**"
       - "screenshare/src/**"
@@ -131,7 +131,7 @@ jobs:
       - name: Save native dependencies from trusted builds
         if: >-
           steps.native-cache.outputs.cache-hit != 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/integration') ||
+          ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')) ||
            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -207,7 +207,7 @@ jobs:
       - name: Save downloaded Gradle dependencies on main
         if: >-
           steps.gradle-cache.outputs.cache-hit != 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/integration') ||
+          ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')) ||
            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:

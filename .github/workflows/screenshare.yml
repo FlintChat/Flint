@@ -10,7 +10,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
   push:
-    branches: [integration]
+    branches: [main, integration]
     paths:
       - "screenshare/**"
       - ".cargo/**"
@@ -129,7 +129,7 @@ jobs:
         id: trim
         if: >-
           steps.cargo-cache.outputs.cache-hit != 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/integration') ||
+          ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')) ||
            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         run: cargo +1.98.0 clean --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare -p orbitchat-update -p orbitchat-update-core -p orbitchat-release
       - name: Save reusable dependencies
@@ -323,7 +323,7 @@ jobs:
         id: trim
         if: >-
           steps.cargo-cache.outputs.cache-hit != 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/integration') ||
+          ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')) ||
            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         run: |
           cargo +1.98.0 clean --locked --offline --manifest-path screenshare/Cargo.toml -p screenshare -p orbitchat-update -p orbitchat-update-core -p orbitchat-release

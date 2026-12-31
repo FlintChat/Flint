@@ -28,6 +28,20 @@ class SonarCoverageHelperTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             filter_compile_commands([{"arguments": ["clang", "-cc1"]}])
 
+    def test_compile_database_removes_clang_internal_plugin_and_output_flags(self):
+        entry = {
+            "arguments": [
+                "clang++-21", "-Xclang", "-load", "-Xclang", "plugin.so",
+                "-fprofile-instr-generate=/tmp/a.profraw", "-fcoverage-mapping",
+                "-MF", "/tmp/a.d", "-o", "/tmp/a.o", "-std=c++20",
+                "native_file_drop.cpp",
+            ]
+        }
+        filtered = filter_compile_commands([entry])
+        self.assertEqual(
+            filtered[0]["arguments"], ["clang++-21", "-std=c++20", "native_file_drop.cpp"]
+        )
+
     def test_empty_jacoco_report_set_is_a_noop(self):
         self.assertEqual(prune_jacoco_reports([], [Path("screenshare/android/kotlin/app/src/main")]), set())
 

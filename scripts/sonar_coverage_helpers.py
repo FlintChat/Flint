@@ -17,14 +17,25 @@ def filter_compile_commands(entries: list[dict]) -> list[dict]:
             continue
         normalized = []
         skip_next = False
+        # Bear records Clang's internal driver invocation as well as the
+        # compiler-driver command.  Sonar probes the retained command and
+        # fails when internal/plugin flags are still present.  Remove output,
+        # coverage and driver-internal pairs while retaining include paths,
+        # defines, language and target flags needed for a real probe.
+        takes_value = {
+            "-o", "-MF", "-MT", "-MQ", "-Xclang", "-Xlinker",
+            "-include-pch", "-fprofile-remapping-file",
+        }
+        drop_exact = {"-fcoverage-mapping", "-Winvalid-pch"}
+        drop_prefixes = ("-fprofile-instr-generate=", "-fprofile-use=", "-fprofile-sample-use=")
         for argument in arguments:
             if skip_next:
                 skip_next = False
                 continue
-            if argument == "-o":
+            if argument in takes_value:
                 skip_next = True
                 continue
-            if argument.startswith("-fprofile-instr-generate=") or argument == "-fcoverage-mapping":
+            if argument in drop_exact or argument.startswith(drop_prefixes):
                 continue
             normalized.append(argument)
         filtered.append({**entry, "arguments": normalized})

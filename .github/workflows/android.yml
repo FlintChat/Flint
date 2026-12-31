@@ -11,14 +11,6 @@ on:
       - ".cargo/**"
   push:
     branches: [main, integration]
-    paths:
-      - "screenshare/android/**"
-      - "screenshare/src/**"
-      - "screenshare/ui/**"
-      - ".github/workflows/android.yml"
-      - ".github/workflows/sonarqube.yml"
-      - "sonar-project.properties"
-      - ".cargo/**"
   workflow_dispatch:
 permissions:
   contents: read

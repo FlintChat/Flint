@@ -2,6 +2,8 @@
 
 Twenty-nine new tests for offline audit reporting cover workload timing, aggregation, subprocess results and collection errors using local fixtures. The existing suite ran 55 cases. The report increased from 953 to 1170 hits on 1349 lines and 252 to 330 on 412 branches. benchmark.py hit 125 of 126 lines, run_benchmark.py 314 of 320. A controlled off-by-one mutation in the 95th percentile calculation was detected (20 ms instead of 19 ms, exit 1), then the original source was restored.
 
+On c5b9cb0e the repeated Windows suite exited 0 and Ruff exited 0. Expected rejection messages in the tests belong to negative fixtures. No raw process logs are included in Git.
+
 ## Test Evidence
 
 ```json
@@ -12,8 +14,8 @@ Twenty-nine new tests for offline audit reporting cover workload timing, aggrega
       "platform": "Windows",
       "kind": "automated",
       "area": "backend",
-      "command": "uv run --project server --no-sync python -m coverage run --source=server/scripts/backend_audit -m unittest discover -s server/scripts/backend_audit",
-      "environment": "Windows Python 3.12.13, Coverage.py 7.15.1 with COVERAGE_RCFILE=server/scripts/backend_audit/coverage.ini. 55 passed offline.",
+      "command": "uv run --offline --project server --no-sync python -m coverage run --source=server/scripts/backend_audit -m unittest discover -s server/scripts/backend_audit",
+      "environment": "Windows Python 3.12.13, Coverage.py 7.15.1, COVERAGE_RCFILE=server/scripts/backend_audit/coverage.ini. Verified on c5b9cb0e, 55 passed in 7.082s, exit 0.",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "E:/Temp/flint-audit10-after/backend-audit.xml"
@@ -22,8 +24,8 @@ Twenty-nine new tests for offline audit reporting cover workload timing, aggrega
       "platform": "Windows",
       "kind": "automated",
       "area": "backend",
-      "command": "ruff check server/scripts/backend_audit",
-      "environment": "Windows offline, passed.",
+      "command": "uv run --offline --project server --no-sync ruff check server/scripts/backend_audit",
+      "environment": "Windows offline on c5b9cb0e, exit 0.",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "docs/audits/coverage-audit10.md"
@@ -33,11 +35,10 @@ Twenty-nine new tests for offline audit reporting cover workload timing, aggrega
       "kind": "automated",
       "area": "backend",
       "command": "python -m unittest discover -s server/scripts/backend_audit",
-      "environment": "GitHub Actions ubuntu-24.04",
-      "result": "NOT RUN",
+      "environment": "Ubuntu, backend verification workflow on c5b9cb0e, job exit 0.",
+      "result": "PASS",
       "source": "self-reported",
-      "artifact": "none before PR creation",
-      "reason": "Linux runner required. See the attached PR checks for hosted results."
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53210683314/job/164778591067"
     }
   ],
   "limitations": [

@@ -22,6 +22,7 @@ class VideoFrameDispatchTest {
     private val local = mutableListOf<ByteArray>()
     private val context = mock(EglBase.Context::class.java)
     private var released = 0
+    private val workerReleases = mutableListOf<Int>()
     private var makeCurrent: () -> Unit = {}
     private val root = VideoEngineCleanupTest.Egl(context) { released++ }
     private lateinit var engine: AndroidVideoEngine
@@ -42,7 +43,9 @@ class VideoFrameDispatchTest {
             engine = AndroidVideoEngine({ remote.add(it); duringDisplay() }, { local.add(it) }, root = root) { shared ->
                 assertSame(context, shared)
                 if (initializationFails) throw IllegalStateException("no GPU")
-                VideoEngineCleanupTest.Egl(current = { makeCurrent() }) {}
+                val index = workerReleases.size
+                workerReleases.add(0)
+                VideoEngineCleanupTest.Egl(current = { makeCurrent() }) { workerReleases[index]++ }
             }
             try {
                 assertSame(root, engine.rootEgl())
@@ -144,6 +147,23 @@ class VideoFrameDispatchTest {
             }
             assertTrue(remote.isEmpty())
         }
+
+    @Test fun initialMakeCurrentFailureDoesNotLeakEitherWorkerContext() {
+        var attempts = 0
+        makeCurrent = {
+            attempts++
+            throw IllegalStateException("surface initialization failed")
+        }
+        exercise {
+            val item = frame()
+            engine.receive(item)
+            draw(0)
+            verify(item).release()
+            assertTrue(remote.isEmpty())
+        }
+        assertEquals(2, attempts)
+        assertEquals(listOf(1, 1), workerReleases)
+    }
 
     @Test fun presentationFailuresReleaseFramesAndDoNotStallLaterDelivery() = exercise {
         var attempt = 0

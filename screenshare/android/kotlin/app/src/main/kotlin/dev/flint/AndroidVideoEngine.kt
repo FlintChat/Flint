@@ -65,7 +65,11 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
     private val draw = Runnable { renderLatest() }
     init { handler.post {
         try {
-            egl = createWorkerEgl(shared).apply { createDummyPbufferSurface(); makeCurrent() }
+            // Keep ownership even when surface initialization fails before rendering.
+            val workerEgl = createWorkerEgl(shared)
+            egl = workerEgl
+            workerEgl.createDummyPbufferSurface()
+            workerEgl.makeCurrent()
             drawer = GlRectDrawer(); frames = VideoFrameDrawer()
             target = GlTextureFrameBuffer(GLES20.GL_RGBA).apply { setSize(this@GpuFrames.width, this@GpuFrames.height) }
         } catch (failure: Exception) { android.util.Log.e("FlintVideo", "GPU initialization failed: ${failure.javaClass.simpleName}: ${failure.message}") }

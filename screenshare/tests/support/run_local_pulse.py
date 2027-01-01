@@ -100,13 +100,16 @@ def exercise(root, case, coverage, env, daemon):
         # GNU timeout applies to the whole test process group, including child utilities.
         result = subprocess.run(["timeout", "-k", "5s", "480s", *command(case, coverage)], cwd=ROOT, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=500)
-        print(result.stdout, flush=True)
+        if result.returncode:
+            print(f"{case} failed (exit {result.returncode}, panics {result.stdout.count('panicked at ')})",
+                  flush=True)
         result.check_returncode()
     finally:
         done.set()
         if watcher:
             watcher.join(timeout=1)
     confirm(case, result.stdout, stopped.is_set())
+    print(f"test {case} ... ok", flush=True)
 
 
 def ready(env, daemon, kind, expected):

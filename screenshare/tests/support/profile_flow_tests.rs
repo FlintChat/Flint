@@ -204,7 +204,14 @@ fn corrupted_profile_download_reports_the_original_request_and_leaves_no_partial
             .join("cache")
             .join(Uuid::nil().to_string())
             .join("profiles");
-        assert_eq!(std::fs::read_dir(cache).unwrap().count(), 0);
+        // A pending Tokio write may hold the temporary file open briefly on Windows.
+        timeout(Duration::from_secs(2), async {
+            while std::fs::read_dir(&cache).unwrap().next().is_some() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("failed download left a partial file in the profile cache");
     });
 }
 

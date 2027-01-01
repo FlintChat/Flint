@@ -211,14 +211,18 @@ fn empty_or_unknown_capabilities_do_not_count_as_legacy_h264() {
 async fn signaling_rejection_is_redacted_before_any_room_or_media_start() {
     const CHILD: &str = "FLINT_RTC_REJECTION_CHILD";
     if std::env::var_os(CHILD).is_none() {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());
+        child
             .args([
                 "--exact",
                 "rtc::state_tests::signaling_rejection_is_redacted_before_any_room_or_media_start",
             ])
             .env(CHILD, "1")
             .env("SCREENSHARE_TEST_DISPOSABLE", "1")
-            .output()
+            .kill_on_drop(true);
+        let output = tokio::time::timeout(std::time::Duration::from_secs(45), child.output())
+            .await
+            .expect("isolated signaling test exceeded its deadline")
             .unwrap();
         assert!(
             output.status.success(),

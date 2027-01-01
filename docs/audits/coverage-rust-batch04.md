@@ -45,9 +45,25 @@ input boundary. See the same command in the structured evidence below.
 cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --bin screenshare -- gpu_encoder::protocol_tests chat::downloads::controller_tests
 ```
 
+## Follow-up after the initial Sonar gate
+
+The first integrated PR measurement at 9c053ec8 had 63.7% new code coverage
+(116/182 changed lines). Additional tests exercise real asynchronous refresh
+and teardown, a real FFmpeg software H.264 encode/decode over pipes, an
+unavailable encoder and a rejected LiveKit handshake on loopback. The FFmpeg
+fixture disables lookahead because the access unit parser needs the next
+delimiter to return the first complete frame. No production codec flags changed.
+
+At aeb22e01 the Windows library and binary suites passed 401 executions,
+with eight existing ignored cases. This focused report covers only those
+two targets. devices.rs recorded 345/473, gpu_encoder.rs 387/813, rtc.rs
+349/1779 and rtc_synthetic.rs 89/188 lines. The final focused rerun after
+bounding the signaling subprocess passed 11 tests. These local runs do not
+establish the result of the updated PR gate.
+
 ## Summary
 
-Add 93 Rust test definitions covering account state, network and session errors, consent, updater recovery, Slint controls, devices, downloads and encoder protocols. The code changes isolate existing decisions and platform boundaries. Tests use loopback, disposable files and a headless software renderer. No workflow changes or new coverage exclusions. Separate evidence for the earlier iterations is in docs/audits/coverage-rust-batch02.md and coverage-rust-batch03.md.
+Add 99 Rust test definitions covering account state, network and session errors, consent, updater recovery, Slint controls, devices, downloads and encoder protocols. The code changes isolate existing decisions and platform boundaries. Tests use loopback, disposable files and a headless software renderer. No workflow changes or new coverage exclusions. Separate evidence for the earlier iterations is in docs/audits/coverage-rust-batch02.md and coverage-rust-batch03.md.
 
 ## Test Evidence
 
@@ -105,6 +121,26 @@ Add 93 Rust test definitions covering account state, network and session errors,
       "source": "self-reported",
       "artifact": "none locally",
       "reason": "Local verification was on Windows. Await hosted jobs including the Linux-only paths."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "source": "self-reported",
+      "command": "cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --bin screenshare --features synthetic-media-tests --lcov --output-path E:/Temp/flint-rust-pr455-final.lcov -- --test-threads=1",
+      "artifact": "E:/Temp/flint-rust-pr455-final.lcov (401 passed, 8 ignored at aeb22e01)",
+      "environment": "Rust 1.98.0, synthetic media and local signaling",
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "source": "self-reported",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --features synthetic-media-tests --lib -- rtc::state_tests::signaling gpu_encoder::protocol_tests",
+      "artifact": "E:/Temp/flint-live455.log (11 passed, including child timeout protection)",
+      "environment": "Rust 1.98.0, synthetic media and local signaling",
+      "result": "PASS"
     }
   ],
   "limitations": [

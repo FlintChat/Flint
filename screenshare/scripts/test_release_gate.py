@@ -1,8 +1,10 @@
 import importlib.util
 import io
 import json
+import runpy
 import subprocess
-from contextlib import redirect_stdout
+import sys
+from contextlib import redirect_stderr, redirect_stdout
 from urllib.error import URLError
 import tempfile
 import unittest
@@ -18,6 +20,21 @@ spec.loader.exec_module(gate)
 
 
 class ReleaseGateTests(unittest.TestCase):
+    def test_cli_reports_missing_authority_without_creating_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "job-output"
+            argv = [str(gate.__file__), "verify", "--repo", tmp, "--sha", "a" * 40,
+                    "--token", "", "--output", str(output)]
+            stderr = io.StringIO()
+            stdout = io.StringIO()
+            with patch.object(sys, "argv", argv), redirect_stderr(stderr), redirect_stdout(stdout):
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(argv[0], run_name="__main__")
+            self.assertEqual(result.exception.code, 1)
+            self.assertIn("::error::GITHUB_TOKEN is required", stderr.getvalue())
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertFalse(output.exists())
+
     @staticmethod
     def _verify_pull(source_sha: str = "b" * 40, number: int = 442) -> dict:
         return {

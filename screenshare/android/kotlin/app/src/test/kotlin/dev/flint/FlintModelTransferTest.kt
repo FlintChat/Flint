@@ -281,7 +281,7 @@ class FlintModelTransferTest {
 
     @Test fun audioCacheIsAccountScopedAndReplacesTruncatedFilesWithoutTouchingOtherAccounts() = scenario { model ->
         val other = File(cache, "media/other/${audio.id}-$abcHash")
-        other.parentFile.mkdirs()
+        requireNotNull(other.parentFile).mkdirs()
         other.writeText("xyz")
         val file = model.audioFile(audio.copy(sha = abcHash.uppercase()))
         assertEquals(File(cache, "media/me/${audio.id}-$abcHash"), file)

@@ -219,21 +219,23 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
             highlight = null
         }
     }
+    val jumpIndex = remember(state.searchTarget, reversed) {
+        if (state.searchTarget.isBlank()) -1 else reversed.indexOfFirst { it.id == state.searchTarget }
+    }
     LaunchedEffect(mostRecent?.id) {
         val message = mostRecent ?: return@LaunchedEffect
         val previous = lastSeenNewest
         if (previous == message.id) return@LaunchedEffect
         lastSeenNewest = message.id
+        // Only one scroll may wait for the first layout. An explicit jump takes priority.
+        if (jumpIndex >= 0) return@LaunchedEffect
         if (shouldFollowMessage(list.firstVisibleItemIndex, previous, message, state.user?.id)) list.scrollToItem(0)
     }
     LaunchedEffect(state.searchTarget, reversed) {
-        if (state.searchTarget.isNotBlank()) {
-            val position = reversed.indexOfFirst { it.id == state.searchTarget }
-            if (position >= 0) {
-                list.scrollToItem(position)
-                highlight = MessageHighlight(state.searchTarget, ++highlightRevision)
-                model.finishJump(state.searchTarget)
-            }
+        if (jumpIndex >= 0) {
+            list.scrollToItem(jumpIndex)
+            highlight = MessageHighlight(state.searchTarget, ++highlightRevision)
+            model.finishJump(state.searchTarget)
         }
     }
     HistoryPullBox(state.older.isNotBlank(), state.loadingHistory && reversed.isNotEmpty(), model::older,

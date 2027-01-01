@@ -152,20 +152,29 @@ class CallSessionTest {
             fun result(): T = future.get(10, java.util.concurrent.TimeUnit.SECONDS)
             fun awaitBlocked(expectedLock: Any) {
                 val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
-                while (thread.get()?.state != Thread.State.BLOCKED) {
+                // Android's compile bootclasspath omits java.management. Read state and
+                // lock from one JVM snapshot, as the worker may briefly block elsewhere.
+                val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+                val snapshot = Class.forName("java.lang.management.ThreadMXBean")
+                    .getMethod("getThreadInfo", java.lang.Long.TYPE)
+                val info = Class.forName("java.lang.management.ThreadInfo")
+                val state = info.getMethod("getThreadState")
+                val lock = info.getMethod("getLockInfo")
+                val hash = Class.forName("java.lang.management.LockInfo").getMethod("getIdentityHashCode")
+                val expectedHash = System.identityHashCode(expectedLock)
+                while (true) {
                     check(!future.isDone) { "competing transition escaped serialization" }
-                    check(System.nanoTime() < deadline) { "competing transition did not contend" }
+                    check(System.nanoTime() < deadline) { "worker did not contend on Session ownership" }
+                    val worker = thread.get()
+                    if (worker != null && worker.state == Thread.State.BLOCKED) {
+                        val sample = snapshot.invoke(bean, worker.id)
+                        if (sample != null && state.invoke(sample) == Thread.State.BLOCKED) {
+                            val monitor = lock.invoke(sample)
+                            if (monitor != null && hash.invoke(monitor) == expectedHash) return
+                        }
+                    }
                     Thread.yield()
                 }
-                // Android's compile bootclasspath omits java.management; this is
-                // a JVM-only probe, so load its public interfaces reflectively.
-                val bean = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
-                val blocked = Class.forName("java.lang.management.ThreadMXBean")
-                    .getMethod("getThreadInfo", java.lang.Long.TYPE).invoke(bean, thread.get().id)
-                val lock = Class.forName("java.lang.management.ThreadInfo").getMethod("getLockInfo").invoke(blocked)
-                val lockHash = Class.forName("java.lang.management.LockInfo").getMethod("getIdentityHashCode").invoke(lock)
-                assertEquals("must contend on Session ownership, not the Lifecycle spy monitor",
-                    System.identityHashCode(expectedLock), lockHash)
             }
         }
         fun <T> fork(action: () -> T): Task<T> {

@@ -148,7 +148,7 @@ jobs:
             screenshare=false
             if grep -Eq '^(server/|contracts/|infra/|compose)' <<<"${changed_files}"; then backend=true; fi
             if grep -Eq '^(screenshare/android/kotlin/|gradle/|[^/]*\.gradle$|gradle\.properties$)' <<<"${changed_files}"; then android=true; fi
-            if grep -Eq '^(screenshare/|\.cargo/|Cargo\.toml$|Cargo\.lock$)' <<<"${changed_files}"; then screenshare=true; fi
+            if grep -Eq '^(screenshare/|\.github/workflows/screenshare\.yml$|\.cargo/|Cargo\.toml$|Cargo\.lock$)' <<<"${changed_files}"; then screenshare=true; fi
           fi
           echo "backend_required=${backend}" >> "${GITHUB_OUTPUT}"
           echo "android_required=${android}" >> "${GITHUB_OUTPUT}"
@@ -199,6 +199,9 @@ jobs:
           set -euo pipefail
           mkdir -p .sonar/jacoco
           find "${RUNNER_TEMP}/android-coverage" -type f -name '*.xml' -exec cp {} .sonar/jacoco/ \; 2>/dev/null || true
+          if [ -f "${RUNNER_TEMP}/screenshare-coverage/screenshare-python.xml" ]; then
+            cp "${RUNNER_TEMP}/screenshare-coverage/screenshare-python.xml" .sonar/screenshare-python.xml
+          fi
           rust_report="$(find "${RUNNER_TEMP}/screenshare-coverage" -type f -name 'rust-coverage.lcov' -print -quit 2>/dev/null || true)"
           if [ -n "${rust_report}" ]; then cp "${rust_report}" .sonar/rust-coverage.lcov; fi
           cpp_report="$(find "${RUNNER_TEMP}/screenshare-coverage" -type f -name 'native-file-drop.llvm-cov.txt' -print -quit 2>/dev/null || true)"
@@ -357,7 +360,7 @@ jobs:
           missing=()
           reports=()
           if [ "${BACKEND_REQUIRED:-false}" = true ]; then reports+=(.sonar/backend-coverage.xml .sonar/backend-audit.xml .sonar/migrations.xml); fi
-          if [ "${SCREENSHARE_REQUIRED:-false}" = true ]; then reports+=(.sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json); fi
+          if [ "${SCREENSHARE_REQUIRED:-false}" = true ]; then reports+=(.sonar/screenshare-python.xml .sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json); fi
           for report in "${reports[@]}"; do
             if [ ! -s "$report" ]; then missing+=("$report"); fi
           done
@@ -373,6 +376,7 @@ jobs:
             python3 -c "import xml.etree.ElementTree as ET; ET.parse('.sonar/backend-coverage.xml')"
           fi
           if [ "${SCREENSHARE_REQUIRED:-false}" = true ]; then
+            python3 -c "from pathlib import Path; from scripts.sonar_coverage_helpers import normalize_screenshare_tools; normalize_screenshare_tools(Path('.sonar/screenshare-python.xml'), Path.cwd())"
             python3 -c "import json; from pathlib import Path; entries=json.loads(Path('.sonar/compile_commands.json').read_text(encoding='utf-8')); assert entries, 'compile_commands.json is empty'"
             grep -q '^SF:' .sonar/rust-coverage.lcov
             grep -q 'native_file_drop.cpp' .sonar/native-file-drop.llvm-cov.txt
@@ -390,6 +394,9 @@ jobs:
           fi
           if [ -f .sonar/ci-python-coverage.xml ]; then
             python_reports="${python_reports:+${python_reports},}.sonar/ci-python-coverage.xml"
+          fi
+          if [ -f .sonar/screenshare-python.xml ]; then
+            python_reports="${python_reports:+${python_reports},}.sonar/screenshare-python.xml"
           fi
           if [ -n "${python_reports}" ]; then
             extra="-Dsonar.python.coverage.reportPaths=${python_reports}"

@@ -37,7 +37,7 @@ fn main() {
         deadline,
     )
     .unwrap();
-    let bytes = output_wait(Command::new(&writer).args(["65536", "65536"])).unwrap();
+    let bytes = output(Command::new(&writer).args(["65536", "65536"]), deadline).unwrap();
     assert_eq!(bytes, vec![b'o'; 65536]);
     for sizes in [["65537", "0"], ["0", "65537"], ["262144", "262144"]] {
         assert_eq!(

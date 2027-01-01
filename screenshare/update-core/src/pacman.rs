@@ -533,3 +533,7 @@ impl Transaction {
         Ok(Phase::RolledBack)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/pacman/mod.rs"]
+mod tests;

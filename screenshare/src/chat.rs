@@ -3188,6 +3188,10 @@ pub fn setup_with_backend(app: &AppWindow, backend: Box<dyn ChatBackend>) -> Cha
 #[path = "chat_preload_tests.rs"]
 mod preload_tests;
 
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/chat_state.rs"]
+mod state_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3294,7 +3298,7 @@ mod tests {
         );
     }
     #[cfg(not(target_os = "android"))]
-    fn headless_chat_window() -> AppWindow {
+    pub(super) fn headless_chat_window() -> AppWindow {
         use slint::platform::{
             software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
             Platform, WindowAdapter,

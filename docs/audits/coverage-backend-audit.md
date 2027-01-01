@@ -14,7 +14,7 @@ on its own pytest report. No other producer or OIDC permission changes.
 * The final 26 audit tests on the project version 7.15.1 recorded 953/1349
   lines and 252/412 branches. Offline CLI fixtures include expected negative
   results. The test runner reported success. No benchmark was run against a service.
-* Nine new coverage tests exercise actual Cobertura output from temporary
+* Ten new coverage tests exercise actual Cobertura output from temporary
   Python modules and the real scanner argument shell fragment. Mutated test
   inputs remain confined to temporary directories. The parser rejected
   duplicate files, repeated and out-of-bounds line numbers, stale source sets,
@@ -40,9 +40,20 @@ Path normalization preserved the line entries and hit counts exactly.
 These measurements used Windows. The container job and Sonar import must
 be checked on the actual pull request SHA.
 
+## Independent review
+
+The updated tests reject a duplicate within one shard independently of overlap
+across shards and distinguish mismatched migration image labels from API labels.
+A coverage fixture launches a Python child with the real coverage.ini, combines
+its data and checks a child-only statement. The test runner rejected each
+mutation in isolation when the matching guard was removed in memory or the
+subprocess patch was removed from a temporary copy. The final focused run
+passed 40 helper and coordination tests. The audit ran 26 tests on Python
+3.12.13 using the locked Coverage.py 7.15.1.
+
 ## Summary
 
-Measure existing backend audit and Alembic downgrade/re-upgrade executions, including Python child processes. Import both XML files from the same existing exact-SHA Backend artifact. Preserve the separate application coverage gate, migration checks, runner permissions and workflow triggers. Include the offline release-version and merge-gate suites in CI helper coverage. Add 17 regression tests covering report completeness, path binding, evidence handling, rejected identities and failed shards.
+Measure existing backend audit and Alembic downgrade/re-upgrade executions, including Python child processes. Import both XML files from the same existing exact-SHA Backend artifact. Preserve the separate application coverage gate, migration checks, runner permissions and workflow triggers. Include the offline release-version and merge-gate suites in CI helper coverage. Add 18 regression tests covering report completeness, path binding, evidence handling, rejected identities and failed shards.
 
 ## Test Evidence
 
@@ -78,7 +89,7 @@ Measure existing backend audit and Alembic downgrade/re-upgrade executions, incl
       "environment": "Python 3.13 with Coverage.py 7.18.1 and Git Bash on PATH",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "E:/Temp/flint-audittest.log (39 passed)"
+      "artifact": "E:/Temp/flint-audittest.log (40 passed)"
     },
     {
       "platform": "Windows",

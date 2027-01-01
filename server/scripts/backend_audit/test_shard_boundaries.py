@@ -47,7 +47,7 @@ class ShardBoundaryTests(unittest.TestCase):
         second = self.root / "second"
         node = "tests/api.py::test_delivery\n"
         first.write_text(node, encoding="utf-8")
-        for value in ["", node, node * 2]:
+        for value in ["", node, node * 2, "tests/api.py::test_other\n" * 2]:
             second.write_text(value, encoding="utf-8")
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "disjoint"):
                 run_shards.selections([first, second])
@@ -95,7 +95,6 @@ class ShardBoundaryTests(unittest.TestCase):
             "configured_images": {"migrate-test": "local:migration"},
         }
         labels = {"com.docker.compose.project": "job", "com.docker.compose.service": "migrate-test"}
-        image = {"Id": "migration", "Config": {"Labels": {run_shards.REVISION_LABEL: SHA}}}
 
         def verify(
             ids: bytes = b"container",
@@ -104,11 +103,16 @@ class ShardBoundaryTests(unittest.TestCase):
             project: str = "job",
             image_id: str = "migration",
             revision: str = SHA,
+            migration_revision: str = SHA,
         ) -> dict[str, str]:
             container = {
                 "Image": image_id,
                 "Config": {"Labels": {**labels, "com.docker.compose.project": project}},
                 "State": {"Status": "exited", "ExitCode": exit_code},
+            }
+            image = {
+                "Id": "migration",
+                "Config": {"Labels": {run_shards.REVISION_LABEL: migration_revision}},
             }
             responses = [ids, json.dumps([container]).encode(), json.dumps([image]).encode()]
             with (
@@ -134,6 +138,8 @@ class ShardBoundaryTests(unittest.TestCase):
             verify(project="foreign")
         with self.assertRaisesRegex(ValueError, "completed migrations"):
             verify(image_id="other")
+        with self.assertRaisesRegex(ValueError, "completed migrations"):
+            verify(migration_revision="3" * 40)
 
     def test_pytest_container_requires_matching_name_project_and_service(self) -> None:
         for name, project, service in [

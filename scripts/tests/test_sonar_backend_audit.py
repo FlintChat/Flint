@@ -40,6 +40,39 @@ class AuditCoverageTests(unittest.TestCase):
                 capture_output=True,
             )
 
+    def test_child_only_execution_is_collected_by_the_workflow_configuration(self):
+        parent = self.module / "parent.py"
+        parent.write_text(
+            "import subprocess, sys\nsubprocess.run([sys.executable, sys.argv[1]], check=True)\n",
+            encoding="utf-8",
+        )
+        env = dict(
+            os.environ,
+            COVERAGE_FILE=str(self.root / "audit.data"),
+            COVERAGE_RCFILE=str(Path("server/scripts/backend_audit/coverage.ini").resolve()),
+        )
+        for args in (
+            ["run", "--source=server/scripts/backend_audit", str(parent), str(self.source)],
+            ["combine"],
+            ["xml", "-o", str(self.report)],
+        ):
+            subprocess.run(
+                [sys.executable, "-m", "coverage", *args],
+                env=env,
+                cwd=self.root,
+                check=True,
+                capture_output=True,
+            )
+        validate_backend_audit(self.report, self.root)
+        worker = ET.parse(self.report).find(
+            ".//class[@filename='server/scripts/backend_audit/worker.py']"
+        )
+        hits = {
+            int(line.get("number")): int(line.get("hits"))
+            for line in worker.findall("./lines/line")
+        }
+        self.assertGreater(hits[2], 0, "the function body runs only in the child process")
+
     def test_root_relative_coverage_preserves_hits_and_includes_never_imported_files(self):
         (self.module / "unused.py").write_text("value = 1\n", encoding="utf-8")
         self.measure()

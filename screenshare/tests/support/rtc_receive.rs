@@ -75,6 +75,42 @@ fn cancelled_decoder_cannot_overwrite_the_replacement_tracks_frame() {
 }
 
 #[test]
+fn replacing_a_track_while_decoding_prevents_a_late_write() {
+    // At the last point before delivery, synchronously run the replacement.
+    // No thread scheduling assumptions, sleeps, or host devices are needed.
+    let slot = Arc::new(Mutex::new(None));
+    let received = Arc::new(AtomicU64::new(0));
+    let old_track = CancellationToken::new();
+    let mut stale = ReceivedVideo::default();
+    stale.after_conversion = Some(Box::new({
+        let slot = Arc::clone(&slot);
+        let received = Arc::clone(&received);
+        let cancel = old_track.clone();
+        move || {
+            assert!(!cancel.is_cancelled());
+            cancel.cancel();
+            assert!(ReceivedVideo::default().publish(
+                frame(Box::new(I420Buffer::new_black(4, 4))),
+                2,
+                &CancellationToken::new(),
+                &slot,
+                &received,
+            ));
+        }
+    }));
+    assert!(!stale.publish(
+        frame(Box::new(I420Buffer::new_black(8, 4))),
+        1,
+        &old_track,
+        &slot,
+        &received,
+    ));
+    let replacement = slot.lock().unwrap().take().unwrap();
+    assert_eq!((replacement.width, replacement.height), (4, 4));
+    assert_eq!(received.load(Ordering::Relaxed), 1);
+}
+
+#[test]
 fn padded_i420_rows_do_not_bleed_into_odd_size_image() {
     let mut pixels = I420Buffer::with_strides(3, 3, 8, 4, 4);
     let (y, u, v) = pixels.data_mut();

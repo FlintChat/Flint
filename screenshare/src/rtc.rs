@@ -111,6 +111,8 @@ fn rgba_frame(buffer: &I420Buffer, width: u32, height: u32) -> Frame {
 struct ReceivedVideo {
     reported_frame: bool,
     reported_rejection: bool,
+    #[cfg(test)]
+    after_conversion: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl ReceivedVideo {
@@ -148,6 +150,10 @@ impl ReceivedVideo {
             Some(buffer) => rgba_frame(buffer, w, h),
             None => rgba_frame(&frame.buffer.to_i420(), w, h),
         };
+        #[cfg(test)]
+        if let Some(after_conversion) = self.after_conversion.take() {
+            after_conversion();
+        }
         let mut remote = slot.lock().unwrap();
         // Replacement may have cancelled this track during pixel conversion.
         if stop.is_cancelled() {

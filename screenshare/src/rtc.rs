@@ -106,6 +106,65 @@ fn rgba_frame(buffer: &I420Buffer, width: u32, height: u32) -> Frame {
     Frame { width, height, rgba }
 }
 
+/// Per-track diagnostics and delivery to the single pending display slot.
+#[derive(Default)]
+struct ReceivedVideo {
+    reported_frame: bool,
+    reported_rejection: bool,
+    #[cfg(test)]
+    after_conversion: Option<Box<dyn FnOnce() + Send>>,
+}
+
+impl ReceivedVideo {
+    fn publish(
+        &mut self,
+        frame: libwebrtc::video_frame::BoxVideoFrame,
+        connection: u64,
+        stop: &CancellationToken,
+        slot: &Mutex<Option<Frame>>,
+        received: &AtomicU64,
+    ) -> bool {
+        let w = frame.buffer.width();
+        let h = frame.buffer.height();
+        let accepted = supported_video_frame_size(w, h);
+        let (reported, event) = if accepted {
+            (&mut self.reported_frame, "media_video_first_frame")
+        } else {
+            (&mut self.reported_rejection, "media_video_frame_rejected")
+        };
+        if !*reported {
+            record(
+                event,
+                &[
+                    ("connection", Diagnostic::Count(connection)),
+                    ("width", Diagnostic::Count(w.into())),
+                    ("height", Diagnostic::Count(h.into())),
+                ],
+            );
+            *reported = true;
+        }
+        if !accepted {
+            return true;
+        }
+        let decoded = match frame.buffer.as_i420() {
+            Some(buffer) => rgba_frame(buffer, w, h),
+            None => rgba_frame(&frame.buffer.to_i420(), w, h),
+        };
+        #[cfg(test)]
+        if let Some(after_conversion) = self.after_conversion.take() {
+            after_conversion();
+        }
+        let mut remote = slot.lock().unwrap();
+        // Replacement may have cancelled this track during pixel conversion.
+        if stop.is_cancelled() {
+            return false;
+        }
+        *remote = Some(decoded);
+        received.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+}
+
 #[derive(Clone)]
 pub struct VideoSettings {
     #[cfg(feature = "synthetic-media-tests")]
@@ -121,6 +180,124 @@ pub struct VideoSettings {
     pub request_cancel: CancellationToken,
     pub request_id: u64,
 }
+/// Per-publication progress. Only a rising outbound frame count shows
+/// encoder progress; local capture and remote decoding can continue independently.
+struct VideoWatchdog {
+    sampler: crate::media_stats::Sampler,
+    encoder_name: Option<String>,
+    last_progress: std::time::Instant,
+    frames: u32,
+    previous: Option<(std::time::Instant, u64, u64)>,
+}
+
+impl VideoWatchdog {
+    fn new(started: std::time::Instant, encoder_name: Option<String>) -> Self {
+        Self {
+            sampler: crate::media_stats::Sampler::default(),
+            encoder_name,
+            last_progress: started,
+            frames: 0,
+            previous: None,
+        }
+    }
+
+    fn sample(
+        &mut self,
+        reports: Option<&[libwebrtc::stats::RtcStats]>,
+    ) -> crate::media_stats::MediaStats {
+        let Some(reports) = reports else {
+            return crate::media_stats::MediaStats {
+                status: "Video statistics unavailable; codec cannot be verified".into(),
+                ..Default::default()
+            };
+        };
+        let mut sample = self.sampler.sample(reports);
+        // A selected GPU encoder is not evidence that it produced a frame.
+        if sample.frames_encoded > 0 {
+            if let Some(name) = &self.encoder_name {
+                sample.encoder = Some(name.clone());
+            }
+        }
+        sample
+    }
+
+    /// Returns true only for a confirmed mismatch of the negotiated codec.
+    fn observe(
+        &mut self,
+        now: std::time::Instant,
+        sample: &mut crate::media_stats::MediaStats,
+        captured: u64,
+        decoded: u64,
+        connected: bool,
+        codec: crate::video_policy::Codec,
+    ) -> bool {
+        if let Some((time, previous_capture, previous_decode)) = self.previous {
+            let elapsed = now.duration_since(time).as_secs_f32();
+            if elapsed > 0.0 {
+                sample.capture_fps = Some(captured.saturating_sub(previous_capture) as f32 / elapsed);
+                sample.receive_fps = Some(decoded.saturating_sub(previous_decode) as f32 / elapsed);
+            }
+        }
+        self.previous = Some((now, captured, decoded));
+        if !connected || sample.frames_encoded > self.frames {
+            self.last_progress = now;
+        }
+        self.frames = self.frames.max(sample.frames_encoded);
+        sample.status = if self.frames > 0 {
+            "Sending encoded video"
+        } else {
+            "Waiting for encoded RTP frames"
+        }
+        .into();
+        sample.frames_encoded > 0
+            && sample
+                .codec
+                .as_ref()
+                .is_some_and(|c| !c.eq_ignore_ascii_case(codec.mime()))
+    }
+
+    fn expired(&self, now: std::time::Instant) -> bool {
+        now.duration_since(self.last_progress) > Duration::from_secs(10)
+    }
+
+    fn missing_report(&self, now: std::time::Instant) -> Option<&'static str> {
+        self.expired(now)
+            .then_some("Could not verify encoded video for 10 seconds; sharing stopped.")
+    }
+
+    /// Publish the failure before waking the capture and screen-audio workers.
+    fn stop_on_failure(
+        failure: Option<&'static str>,
+        error: &Mutex<String>,
+        stop: &CancellationToken,
+    ) -> bool {
+        let Some(reason) = failure else {
+            return false;
+        };
+        *error.lock().unwrap() = reason.into();
+        stop.cancel();
+        true
+    }
+
+    fn failure(
+        &self,
+        now: std::time::Instant,
+        mismatch: bool,
+        connected: bool,
+    ) -> Option<&'static str> {
+        if mismatch {
+            return Some("Negotiated codec differs from the requested publication; sharing stopped.");
+        }
+        (connected && self.expired(now)).then_some(
+            "No encoded video progress for 10 seconds; sharing stopped. Check codec and encoder availability.",
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/support/rtc_watchdog.rs"]
+mod watchdog_tests;
+
 struct CaptureRun {
     cancel: CancellationToken,
     sid: livekit::id::TrackSid,
@@ -275,6 +452,37 @@ fn negotiate_video_codec(
         }
     }
     crate::video_policy::choose(requested, send, &receivers)
+}
+
+// A disconnect terminates the event stream. A reconnect keeps the same room.
+fn handle_connection_event(
+    event: &RoomEvent,
+    connection: u64,
+    connected: &AtomicBool,
+    error: &Mutex<String>,
+) -> bool {
+    let (diagnostic, online, status, keep_listening) = match event {
+        RoomEvent::Reconnecting => (
+            "media_reconnecting",
+            false,
+            "Reconnecting the media connection.",
+            true,
+        ),
+        RoomEvent::Reconnected => ("media_reconnected", true, "", true),
+        RoomEvent::Disconnected { .. } => (
+            "media_disconnected",
+            false,
+            "The media connection closed.",
+            false,
+        ),
+        _ => return true,
+    };
+    record(diagnostic, &[("connection", Diagnostic::Count(connection))]);
+    connected.store(online, Ordering::Release);
+    let mut message = error.lock().unwrap();
+    message.clear();
+    message.push_str(status);
+    keep_listening
 }
 
 async fn next_room_event(
@@ -693,8 +901,7 @@ impl Rtc {
                             // One queued frame: keep the freshest decoded screen, never build latency.
                             let mut stream = NativeVideoStream::with_options(track.rtc_track(),
                                 libwebrtc::video_stream::native::NativeVideoStreamOptions { queue_size_frames: Some(1) });
-                            let mut reported_frame = false;
-                            let mut reported_rejection = false;
+                            let mut frames = ReceivedVideo::default();
                             loop {
                                 // The native queue holds the newest decoded frame. While the UI
                                 // still owns a pending image, don't expand another frame to RGBA.
@@ -707,29 +914,9 @@ impl Rtc {
                                 drop(rtc);
                                 let frame = tokio::select! { _=stop.cancelled()=>break,frame=stream.next()=>match frame {Some(frame)=>frame,None=>break} };
                                 let Some(rtc) = weak.upgrade() else { break };
-                                let w = frame.buffer.width();
-                                let h = frame.buffer.height();
-                                if !supported_video_frame_size(w, h) {
-                                    if !reported_rejection {
-                                        record("media_video_frame_rejected", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
-                                        reported_rejection = true;
-                                    }
-                                    continue;
-                                }
-                                if !reported_frame {
-                                    record("media_video_first_frame", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
-                                    reported_frame = true;
-                                }
-                                let frame = match frame.buffer.as_i420() {
-                                    Some(buffer) => rgba_frame(buffer, w, h),
-                                    None => rgba_frame(&frame.buffer.to_i420(), w, h),
-                                };
-                                let mut remote = rtc.remote.lock().unwrap();
-                                if stop.is_cancelled() {
+                                if !frames.publish(frame, rtc.connection, &stop, &rtc.remote, &rtc.frames_received) {
                                     break;
                                 }
-                                *remote = Some(frame);
-                                rtc.frames_received.fetch_add(1, Ordering::Relaxed);
                             }
                             stop.cancel();
                             stream.close();
@@ -748,32 +935,11 @@ impl Rtc {
                         );
                         *rtc.error.lock().unwrap()="Video subscription failed. The receiver may not support the published codec. Ask the sender to select H.264.".into();
                     }
-                    RoomEvent::Reconnecting => {
-                        record(
-                            "media_reconnecting",
-                            &[("connection", Diagnostic::Count(rtc.connection))],
-                        );
-                        rtc.connected.store(false, Ordering::Release);
-                        *rtc.error.lock().unwrap() = "Reconnecting the media connection.".into();
+                    event => {
+                        if !handle_connection_event(&event, rtc.connection, &rtc.connected, &rtc.error) {
+                            break;
+                        }
                     }
-                    RoomEvent::Reconnected => {
-                        record(
-                            "media_reconnected",
-                            &[("connection", Diagnostic::Count(rtc.connection))],
-                        );
-                        rtc.connected.store(true, Ordering::Release);
-                        rtc.error.lock().unwrap().clear();
-                    }
-                    RoomEvent::Disconnected { .. } => {
-                        record(
-                            "media_disconnected",
-                            &[("connection", Diagnostic::Count(rtc.connection))],
-                        );
-                        rtc.connected.store(false, Ordering::Release);
-                        *rtc.error.lock().unwrap() = "The media connection closed.".into();
-                        break;
-                    }
-                    _ => {}
                 }
             }
             if let Some(rtc) = weak.upgrade() {
@@ -1465,80 +1631,33 @@ impl Rtc {
         let weak_stats = Arc::downgrade(self);
         let stats_stop = stop.clone();
         tokio::spawn(async move {
-            let mut sampler = crate::media_stats::Sampler::default();
             let mut interval = tokio::time::interval(Duration::from_secs(1));
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let started = std::time::Instant::now();
-            let mut previous: Option<(std::time::Instant, u64, u64)> = None;
-            let mut last_progress = started;
-            let mut frames = 0;
+            let mut watchdog = VideoWatchdog::new(std::time::Instant::now(), encoder_name);
             loop {
                 tokio::select! {_=stats_stop.cancelled()=>break,_=interval.tick()=>{}}
                 let Some(rtc) = weak_stats.upgrade() else {
                     break;
                 };
                 let reports = tokio::select! {_=stats_stop.cancelled()=>break,r=tokio::time::timeout(Duration::from_secs(2),track.get_stats())=>r};
-                if let Ok(Ok(reports)) = reports {
-                    let mut sample = sampler.sample(&reports);
-                    if sample.frames_encoded>0 {
-                        if let Some(name)=encoder_name.as_ref(){sample.encoder=Some(name.clone());}
-                    }
+                let error = if let Ok(Ok(reports)) = reports {
+                    let mut sample = watchdog.sample(Some(&reports));
                     let now = std::time::Instant::now();
                     let sent = rtc.frames_captured.load(Ordering::Relaxed);
                     let received = rtc.frames_received.load(Ordering::Relaxed);
-                    if let Some((time, captured, decoded)) = previous {
-                        let elapsed = now.duration_since(time).as_secs_f32();
-                        if elapsed > 0.0 {
-                            sample.capture_fps =
-                                Some(sent.saturating_sub(captured) as f32 / elapsed);
-                            sample.receive_fps =
-                                Some(received.saturating_sub(decoded) as f32 / elapsed);
-                        }
-                    }
-                    previous = Some((now, sent, received));
-                    if !rtc.connected.load(Ordering::Acquire) {
-                        last_progress = now;
-                    }
-                    if sample.frames_encoded > frames {
-                        last_progress = now;
-                        frames = sample.frames_encoded;
-                    }
-                    let mismatch = sample.frames_encoded > 0
-                        && sample
-                            .codec
-                            .as_ref()
-                            .is_some_and(|c| !c.eq_ignore_ascii_case(codec.mime()));
-                    sample.status = if frames > 0 {
-                        "Sending encoded video"
-                    } else {
-                        "Waiting for encoded RTP frames"
-                    }
-                    .into();
+                    let mismatch = watchdog.observe(
+                        now, &mut sample, sent, received, rtc.connected.load(Ordering::Acquire), codec,
+                    );
                     sample.fallback = fallback.map(str::to_owned);
                     sample.dropped = rtc.frames_dropped.load(Ordering::Relaxed).saturating_sub(dropped_at_start);
                     *rtc.stats.lock().unwrap() = sample;
-                    if mismatch
-                        || (rtc.connected.load(Ordering::Acquire)
-                            && now.duration_since(last_progress) > Duration::from_secs(10))
-                    {
-                        *rtc.error.lock().unwrap()=if mismatch {"Negotiated codec differs from the requested publication; sharing stopped."}else{"No encoded video progress for 10 seconds; sharing stopped. Check codec and encoder availability."}.into();
-                        stats_stop.cancel();
-                        break;
-                    }
+                    watchdog.failure(now, mismatch, rtc.connected.load(Ordering::Acquire))
                 } else {
-                    *rtc.stats.lock().unwrap() = crate::media_stats::MediaStats {
-                        status: "Video statistics unavailable; codec cannot be verified".into(),
-                        ..Default::default()
-                    };
-                    if std::time::Instant::now().duration_since(last_progress)
-                        > Duration::from_secs(10)
-                    {
-                        *rtc.error.lock().unwrap() =
-                            "Could not verify encoded video for 10 seconds; sharing stopped."
-                                .into();
-                        stats_stop.cancel();
-                        break;
-                    }
+                    *rtc.stats.lock().unwrap() = watchdog.sample(None);
+                    watchdog.missing_report(std::time::Instant::now())
+                };
+                if VideoWatchdog::stop_on_failure(error, &rtc.error, &stats_stop) {
+                    break;
                 }
             }
         });
@@ -1813,6 +1932,10 @@ impl Rtc {
 #[cfg(test)]
 #[path = "../tests/support/rtc_state.rs"]
 mod state_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/rtc_receive.rs"]
+mod receive_tests;
 
 #[cfg(test)]
 mod review_error_tests{

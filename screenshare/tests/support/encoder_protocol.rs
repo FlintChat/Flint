@@ -19,20 +19,53 @@ fn values<'a>(args: &'a [String], key: &str) -> Vec<&'a str> {
 fn raw_input_is_isolated_from_output_options_and_limits_buffer_growth() {
     let a = args("h264_nvenc", Codec::H264, None);
     assert_eq!(values(&a, "-i"), ["pipe:0"]);
-    assert_eq!(values(&a, "-pixel_format"), ["yuv420p"]);
-    assert_eq!(values(&a, "-video_size"), ["1280x720"]);
-    assert_eq!(values(&a, "-framerate"), ["30"]);
-    assert_eq!(values(&a, "-f"), ["rawvideo", "h264"]);
-    assert_eq!(values(&a, "-c:v"), ["h264_nvenc"]);
-    assert_eq!(values(&a, "-b:v"), ["180000"]);
-    assert_eq!(values(&a, "-maxrate"), ["180000"]);
-    assert_eq!(values(&a, "-bufsize"), ["100000"]);
-    assert_eq!(values(&a, "-g"), ["30"]);
-    assert_eq!(values(&a, "-bf"), ["0"]);
-    assert_eq!(values(&a, "-zerolatency"), ["1"]);
-    assert_eq!(values(&a, "-profile:v"), ["baseline"]);
+    let boundary = a.iter().position(|arg| arg == "-i").unwrap();
+    let input = &a[..boundary];
+    let output = &a[boundary + 2..];
+    assert_eq!(values(input, "-f"), ["rawvideo"]);
+    assert_eq!(values(input, "-pixel_format"), ["yuv420p"]);
+    assert_eq!(values(input, "-video_size"), ["1280x720"]);
+    assert_eq!(values(input, "-framerate"), ["30"]);
+    assert_eq!(values(output, "-f"), ["h264"]);
+    for key in [
+        "-pixel_format",
+        "-video_size",
+        "-framerate",
+        "-probesize",
+        "-analyzeduration",
+    ] {
+        assert!(
+            !output.iter().any(|arg| arg == key),
+            "input flag {key} after pipe:0"
+        );
+    }
+    for key in [
+        "-c:v",
+        "-b:v",
+        "-maxrate",
+        "-bufsize",
+        "-g",
+        "-bf",
+        "-zerolatency",
+        "-profile:v",
+        "-bsf:v",
+        "-flush_packets",
+    ] {
+        assert!(
+            !input.iter().any(|arg| arg == key),
+            "output flag {key} before -i"
+        );
+    }
+    assert_eq!(values(output, "-c:v"), ["h264_nvenc"]);
+    assert_eq!(values(output, "-b:v"), ["180000"]);
+    assert_eq!(values(output, "-maxrate"), ["180000"]);
+    assert_eq!(values(output, "-bufsize"), ["100000"]);
+    assert_eq!(values(output, "-g"), ["30"]);
+    assert_eq!(values(output, "-bf"), ["0"]);
+    assert_eq!(values(output, "-zerolatency"), ["1"]);
+    assert_eq!(values(output, "-profile:v"), ["baseline"]);
     assert_eq!(
-        values(&a, "-bsf:v"),
+        values(output, "-bsf:v"),
         ["filter_units=remove_types=9,h264_metadata=aud=insert"]
     );
     assert_eq!(a.last().unwrap(), "pipe:1");

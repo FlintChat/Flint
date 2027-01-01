@@ -39,6 +39,42 @@ fn hidden(path: &Path) -> Command {
     cmd
 }
 
+fn fixture_output(cmd: &mut Command) -> std::process::Output {
+    use std::io::Seek;
+
+    // File-backed output cannot deadlock the deadline on a full pipe.
+    let mut stdout = tempfile::tempfile().unwrap();
+    let mut stderr = tempfile::tempfile().unwrap();
+    let mut child = cmd
+        .stdout(stdout.try_clone().unwrap())
+        .stderr(stderr.try_clone().unwrap())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            child.wait().unwrap();
+            panic!("owned updater fixture timed out");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let read = |file: &mut fs::File| {
+        file.rewind().unwrap();
+        let mut bytes = vec![];
+        file.take(64 * 1024).read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    std::process::Output {
+        status,
+        stdout: read(&mut stdout),
+        stderr: read(&mut stderr),
+    }
+}
+
 #[test]
 fn automatic_checks_wait_for_paint_respect_pending_work_and_stop_on_drop() {
     // Re-enter just this test with a private environment. Never change process-wide
@@ -48,6 +84,8 @@ fn automatic_checks_wait_for_paint_respect_pending_work_and_stop_on_drop() {
         let temp = tempfile::tempdir().unwrap();
         let mut cmd = hidden(&std::env::current_exe().unwrap());
         cmd.env_clear()
+            // The Linux Qt style initializes before the software window.
+            .env("QT_QPA_PLATFORM", "offscreen")
             .env(key, temp.path())
             .env("HOME", temp.path())
             .env("LOCALAPPDATA", temp.path())
@@ -63,10 +101,8 @@ fn automatic_checks_wait_for_paint_respect_pending_work_and_stop_on_drop() {
             module_path!(),
             "::automatic_checks_wait_for_paint_respect_pending_work_and_stop_on_drop"
         );
-        let out = cmd
-            .args(["--exact", name.split_once("::").unwrap().1, "--nocapture"])
-            .output()
-            .unwrap();
+        let out =
+            fixture_output(cmd.args(["--exact", name.split_once("::").unwrap().1, "--nocapture"]));
         assert!(
             out.status.success(),
             "{}",
@@ -260,12 +296,7 @@ fn main() {
 "#,
     )
     .unwrap();
-    let build = hidden(Path::new("rustc"))
-        .arg(&src)
-        .arg("-o")
-        .arg(&helper)
-        .output()
-        .unwrap();
+    let build = fixture_output(hidden(Path::new("rustc")).arg(&src).arg("-o").arg(&helper));
     assert!(
         build.status.success(),
         "{}",

@@ -56,14 +56,16 @@ class LocalSfuTest(unittest.TestCase):
 
     @patch("run_local_sfu.os.getuid", create=True, new=lambda: 1001)
     @patch("run_local_sfu.os.getgid", create=True, new=lambda: 1001)
+    @patch("run_local_sfu.subprocess.check_output", return_value="172.21.0.0/16\n")
     @patch("run_local_sfu.docker")
-    def test_unhealthy_sfu_is_removed_before_its_internal_network(self, docker):
+    def test_unhealthy_sfu_is_removed_before_its_internal_network(self, docker, inspect):
         with patch("run_local_sfu.wait_ready", side_effect=TimeoutError), self.assertRaises(TimeoutError):
             with sfu.server("/owned/fixture.yaml"):
                 self.fail("unhealthy server accepted")
         create, run, start, remove, drop = [call.args for call in docker.call_args_list]
         self.assertIn("--internal", create)
         self.assertIn(sfu.IMAGE, run)
+        self.assertEqual(run[run.index("--ip") + 1], "172.21.0.2")
         self.assertIn("1001:1001", run)
         self.assertEqual(start, ("start", run[run.index("--name") + 1]))
         self.assertNotIn("-p", run)
@@ -130,7 +132,7 @@ class LocalSfuTest(unittest.TestCase):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(subprocess.CalledProcessError):
             sfu.run(True)
-        self.assertEqual(output.getvalue().strip(), "failed: [redacted]")
+        self.assertEqual(output.getvalue().strip(), f"{sfu.CASES[0]} failed (exit 101, panics 0)")
         self.assertFalse(paths[0].exists())
         tcp.assert_called_once_with(("127.0.0.1", 0), sfu.SignalRelay)
         relay.shutdown.assert_called_once()

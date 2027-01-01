@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import hashlib
 import hmac
 import http.client
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -80,11 +81,14 @@ def server(config):
     # WebRTC ignores loopback ICE candidates. Give the SFU a private bridge IP
     # reachable from this disposable Linux runner without publishing host ports.
     name = "flint-sfu-" + secrets.token_hex(12)
-    # Use a private RFC 1918 subnet, never attach the SFU to the default Docker network.
-    prefix = f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}"
-    address = prefix + ".2"
-    docker("network", "create", "--internal", "--subnet", prefix + ".0/29", name)
+    # Let the Docker allocator choose a non-overlapping bridge.
+    docker("network", "create", "--internal", name)
     try:
+        subnet = subprocess.check_output(
+            ["docker", "network", "inspect", "-f", "{{(index .IPAM.Config 0).Subnet}}", name],
+            text=True, timeout=15,
+        ).strip()
+        address = str(ipaddress.IPv4Network(subnet)[2])
         docker("create", "--name", name, "--network", name, "--ip", address,
                "--user", f"{os.getuid()}:{os.getgid()}",
                "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
@@ -162,12 +166,14 @@ def run(coverage):
                     env = environment(relay.server_address[1], tokens)
                     result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                                             stderr=subprocess.STDOUT, text=True, timeout=480)
-                    output = result.stdout
-                    for sensitive in (*credentials.values(), secret):
-                        output = output.replace(sensitive, "[redacted]")
-                    print(output, flush=True)
+                    # Never echo native logs, even on failure. They may include
+                    # signaling credentials in encoded or truncated form.
+                    if result.returncode:
+                        panics = result.stdout.count("panicked at ")
+                        print(f"{case} failed (exit {result.returncode}, panics {panics})", flush=True)
                     result.check_returncode()
-                    confirm(output, case)
+                    confirm(result.stdout, case)
+                    print(f"test {case} ... ok", flush=True)
             finally:
                 relay.shutdown()
                 thread.join(timeout=3)

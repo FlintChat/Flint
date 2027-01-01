@@ -1,0 +1,59 @@
+## Summary
+
+Enable four existing Linux synthetic audio and offscreen Qt tests in the existing feature run. Two exact Rust SFU tests share a disposable, unprivileged LiveKit server with separate local grants and rooms. No host devices or published container ports. Accumulate profiles on one runner before exporting a single stable LCOV. Keep the existing source SHA, scanner and required controls.
+
+The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions and 28 ignored. One Qt file-drop test already ran separately with C++ instrumentation. Of the remainder, four are headless candidates and two use the isolated SFU. Other cases still need 10 external fixtures, 4 private Pulse environments, 3 GPU/GBM environments, 3 isolated updater environments and 1 benchmark. Nine Python tests check grant scoping, cleanup, precise case selection, loopback forwarding and failure reporting.
+
+## Test Evidence
+
+```json
+{
+  "version": 1,
+  "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python -m unittest discover -s screenshare/tests/support -p test_run_local_sfu.py",
+      "environment": "Windows Python, 9 passed",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-sfu07.md"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +stable test --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --features synthetic-media-tests --jobs 4 -- --ignored --exact --test-threads=1 microphone::tests::saved_gain_applies_to_the_first_captured_samples microphone::tests::synthetic_capture_applies_live_gain_and_mute audio_playback::tests::windows_player_command_accepts_stereo_without_host_audio",
+      "environment": "Windows Rust 1.98.0, FFmpeg 8.1 SDL dummy, three passed",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-headless07.md"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "actionlint .github/workflows/screenshare.yml",
+      "environment": "Windows actionlint 1.7.12",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-sfu07.md"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python3 screenshare/tests/support/run_local_sfu.py --coverage",
+      "environment": "GitHub Actions ubuntu-24.04",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none before PR creation",
+      "reason": "Linux runner required. See the attached PR checks for hosted results."
+    }
+  ],
+  "limitations": [
+    "No physical camera, screen or audio capture. The actual SFU and offscreen Qt runs require hosted Linux. Headless results are not physical-device acceptance."
+  ]
+}
+```

@@ -592,6 +592,7 @@ mod tests {
             .await
             .unwrap();
             microphone.muted(false);
+            let mut input_peak = 0;
             let mut peak = 0;
             for index in 0..20 {
                 let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
@@ -603,6 +604,7 @@ mod tests {
                 assert_eq!(frame.data.len(), 480);
                 assert_eq!(input.len(), frame.data.len());
                 for (&before, &after) in input.iter().zip(frame.data.iter()) {
+                    input_peak = input_peak.max(i32::from(before).abs());
                     let expected = (f64::from(before) * f64::from(volume) / 100.0).round() as i32;
                     let actual = i32::from(after);
                     assert!(
@@ -612,8 +614,9 @@ mod tests {
                     peak = peak.max(actual.abs());
                 }
             }
+            assert!(input_peak > 500, "Synthetic input must be audible before gain");
             if volume > 0.0 {
-                assert!(peak > 500, "Owned tone must remain present at35%");
+                assert!(peak > 500, "Owned tone must remain present at {volume}%");
             }
             stop.cancel();
             drop(microphone);

@@ -2,6 +2,8 @@ package dev.flint
 
 import android.Manifest
 import android.app.AppOpsManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
@@ -33,6 +35,7 @@ class CallSessionTest {
                         mockConstruction(Handler::class.java).use {
                             mockConstruction(AtomicFile::class.java).use {
                                 val context = mock(Context::class.java)
+                                `when`(context.packageName).thenReturn("dev.flint")
                                 `when`(context.applicationContext).thenReturn(context)
                                 `when`(context.noBackupFilesDir).thenReturn(File("owned-test-session"))
                                 `when`(context.getSystemService(AppOpsManager::class.java)).thenReturn(mock(AppOpsManager::class.java))
@@ -418,5 +421,147 @@ class CallSessionTest {
         order.verify(room).disconnect(); order.verify(room).release(); order.verify(service).finish("old")
         session.end("old"); finishCounts(service, 1, 0)
         assertEquals(CallLifecycle.Phase.Idle, session.lifecycle.phase)
+    }
+
+    @Test fun rtcStateExposesOnlyCurrentOwnerAndNeverReopensMuteAfterReconnect() = withOwner { session, _ ->
+        session.start("first")
+        fun state() = org.json.JSONObject(session.request("rtcState", "first")).getJSONObject("callLifecycle")
+        assertEquals("Starting", state().getString("phase"))
+        assertFalse(state().getBoolean("foregroundServiceRunning"))
+        assertTrue(state().getBoolean("muted"))
+        val pending = async { session.requireForeground("first") }
+        runCurrent()
+        val service = mock(CallForegroundService::class.java)
+        assertTrue(session.serviceReady("first", service))
+        pending.await()
+        session.microphoneChanged("first", true)
+        assertFalse(state().getBoolean("muted"))
+        assertEquals("Active", state().getString("phase"))
+        assertEquals("Connected", state().getString("transport"))
+        session.transportChanged("first", true)
+        assertEquals("Reconnecting", state().getString("transport"))
+        assertTrue(state().getBoolean("muted"))
+        session.transportChanged("first", false)
+        assertEquals("Connected", state().getString("transport"))
+        assertTrue(state().getBoolean("muted"))
+        session.start("second")
+        assertFalse(org.json.JSONObject(session.request("rtcState", "first")).has("callLifecycle"))
+        assertEquals("Starting", session.state().getString("phase"))
+    }
+
+    @Test fun invalidCommandsAndStaleCloseNeverRetireTheCurrentCall() = withOwner { session, context ->
+        session.start("current")
+        assertEquals("ERROR:Unknown process service request.", session.request("unknown", "current"))
+        assertEquals("ERROR:Call is no longer active.", session.request("rtcClose", "old"))
+        assertEquals("ERROR:Wait for the media connection.", session.request("rtcMute", "current"))
+        assertTrue(session.request("rtcConnect", "{").startsWith("ERROR:JSONException:"))
+        assertEquals("ERROR:IllegalStateException: Invalid media connection.",
+            session.request("rtcConnect", """{"id":"other","url":" ","token":"ignored"}"""))
+        assertTrue(session.lifecycle.owns("current"))
+        assertTrue(session.state().getBoolean("muted"))
+        verify(context, never()).startForegroundService(any())
+    }
+
+    @Test fun permissionLossOnReturnClosesOnlyTheCurrentActivityCall() = withOwner { session, context ->
+        val old = mock(FlintActivity::class.java)
+        val current = mock(FlintActivity::class.java)
+        session.attach(old)
+        session.visibility(old, true)
+        session.start("room")
+        session.attach(current)
+        `when`(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO))
+            .thenReturn(PackageManager.PERMISSION_DENIED)
+        session.visibility(old, true)
+        assertTrue(session.lifecycle.owns("room"))
+        assertFalse(session.state().getBoolean("activityVisible"))
+        session.visibility(current, true)
+        assertEquals("Idle", session.state().getString("phase"))
+        assertFalse(session.bridge.usesCallMicrophone())
+        assertNull(session.bridge.localVoiceInput("room"))
+    }
+
+    @Test fun delayedAppOpsRevocationNeverClosesAReplacementOwner() = withOwner { session, context ->
+        val ops = context.getSystemService(AppOpsManager::class.java)
+        val watcher = mockingDetails(ops).invocations.single { it.method.name == "startWatchingMode" }
+            .getArgument<AppOpsManager.OnOpChangedListener>(2)
+        val handler = field(session, "main") as Handler
+        val queue = mutableListOf<Runnable>()
+        doAnswer { queue.add(it.getArgument(0)); true }.`when`(handler).post(any())
+        session.start("old")
+        watcher.onOpChanged(AppOpsManager.OPSTR_RECORD_AUDIO, "dev.flint")
+        `when`(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)).thenReturn(PackageManager.PERMISSION_DENIED)
+        watcher.onOpChanged(AppOpsManager.OPSTR_RECORD_AUDIO, "other")
+        assertTrue(queue.isEmpty())
+        watcher.onOpChanged(AppOpsManager.OPSTR_RECORD_AUDIO, "dev.flint")
+        session.start("new")
+        queue.single().run()
+        assertTrue(session.lifecycle.owns("new"))
+        queue.clear()
+        watcher.onOpChanged(AppOpsManager.OPSTR_RECORD_AUDIO, "dev.flint")
+        queue.single().run()
+        assertEquals("Idle", session.state().getString("phase"))
+    }
+
+    @Test fun shareAndPreviewRequestsFollowActivityVisibilityAndIdentity() = withOwner { session, _ ->
+        val first = mock(FlintActivity::class.java)
+        val next = mock(FlintActivity::class.java)
+        assertFalse(session.isRtcPreviewVisible())
+        session.attach(first)
+        assertFalse(session.requestRtcShare("call", 1))
+        session.visibility(first, true)
+        `when`(first.isRtcPreviewVisible).thenReturn(true)
+        `when`(first.requestRtcShare("call", 2)).thenReturn(true)
+        assertTrue(session.isRtcPreviewVisible())
+        assertTrue(session.requestRtcShare("call", 2))
+        session.attach(next)
+        session.visibility(first, true)
+        assertFalse(session.requestRtcShare("call", 3))
+        session.visibility(next, true)
+        assertFalse(session.requestRtcShare("call", 4))
+        verify(next).requestRtcShare("call", 4)
+        verify(first, times(1)).requestRtcShare(anyString(), anyLong())
+        session.detach(next, false)
+        assertFalse(session.isRtcPreviewVisible())
+        assertFalse(session.requestRtcShare("call", 5))
+    }
+
+    @Test fun routingSelectsOnlyBuiltInSourcesAndRejectsRemovedInputs() = withOwner { session, context ->
+        val manager = mock(AudioManager::class.java)
+        `when`(context.getSystemService(AudioManager::class.java)).thenReturn(manager)
+        fun device(id: Int, source: Boolean, kind: Int) = mock(AudioDeviceInfo::class.java).also {
+            `when`(it.id).thenReturn(id)
+            `when`(it.isSource).thenReturn(source)
+            `when`(it.type).thenReturn(kind)
+        }
+        val bluetooth = device(1, true, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        val sink = device(2, false, AudioDeviceInfo.TYPE_BUILTIN_MIC)
+        val phone = device(3, true, AudioDeviceInfo.TYPE_BUILTIN_MIC)
+        `when`(manager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(arrayOf(bluetooth, sink, phone))
+        assertEquals("3", session.phoneMicId())
+        assertSame(bluetooth, session.inputDevice("1"))
+        assertEquals("OK", session.request("audioRoute", "3"))
+        `when`(manager.getDevices(AudioManager.GET_DEVICES_INPUTS)).thenReturn(arrayOf(bluetooth, sink))
+        assertNull(session.phoneMicId())
+        assertNull(session.inputDevice("3"))
+        assertEquals("ERROR:Selected microphone is no longer available.", session.request("audioRoute", "3"))
+        assertEquals("OK", session.request("audioRoute", ""))
+    }
+
+    @Test fun queuedPermissionRequestsCannotReachAnActivityThatWentIntoTheBackground() = withOwner { session, _ ->
+        val activity = mock(FlintActivity::class.java)
+        session.attach(activity)
+        session.visibility(activity, true)
+        val handler = field(session, "main") as Handler
+        val queue = mutableListOf<Runnable>()
+        doAnswer { queue.add(it.getArgument(0)); true }.`when`(handler).post(any())
+        val permissions = arrayOf(Manifest.permission.RECORD_AUDIO)
+        session.requestPermissions(permissions, 51)
+        session.visibility(activity, false)
+        queue.removeAt(0).run()
+        verifyNoInteractions(activity)
+        session.visibility(activity, true)
+        session.requestPermissions(permissions, 52)
+        queue.removeAt(0).run()
+        verify(activity).requestRuntimePermissions(permissions, 52)
     }
 }

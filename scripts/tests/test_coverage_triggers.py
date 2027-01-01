@@ -121,6 +121,38 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         self.assertLess(workflow.index("name: Upload SonarQube JVM coverage artifact"),
                         workflow.index("name: Save Robolectric SDK"))
 
+    def test_only_main_producers_can_seed_a_missing_robolectric_sdk(self):
+        import ast
+        import itertools
+
+        workflow = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
+        save = workflow.split("name: Save Robolectric SDK", 1)[1]
+        condition = " ".join(save.split("if: >-", 1)[1].split("uses:", 1)[0].split())
+        condition = condition.replace("&&", " and ").replace("||", " or ")
+
+        def evaluate(node):
+            # Accept just the workflow's boolean operators and literal comparisons.
+            if isinstance(node, ast.BoolOp):
+                combine = all if isinstance(node.op, ast.And) else any
+                return combine(evaluate(term) for term in node.values)
+            if isinstance(node, ast.Compare) and len(node.ops) == 1:
+                left = ast.literal_eval(node.left)
+                right = ast.literal_eval(node.comparators[0])
+                if isinstance(node.ops[0], ast.Eq):
+                    return left == right
+                if isinstance(node.ops[0], ast.NotEq):
+                    return left != right
+            self.fail(f"Unsupported cache condition: {ast.dump(node)}")
+
+        events = ("push", "workflow_dispatch", "pull_request", "pull_request_target")
+        refs = ("refs/heads/main", "refs/heads/integration", "refs/pull/42/merge")
+        for event, ref, hit in itertools.product(events, refs, ("true", "false", "")):
+            with self.subTest(event=event, ref=ref, hit=hit):
+                expression = condition.replace("github.ref", repr(ref)).replace("github.event_name", repr(event))
+                expression = expression.replace("steps.robolectric-cache.outputs.cache-hit", repr(hit))
+                allowed = event in ("push", "workflow_dispatch") and ref == "refs/heads/main" and hit != "true"
+                self.assertEqual(evaluate(ast.parse(expression, mode="eval").body), allowed)
+
     def test_robolectric_rejects_broken_or_unverified_cached_jars(self):
         import hashlib
 

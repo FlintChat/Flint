@@ -6,6 +6,8 @@ The focused JaCoCo report recorded 522/832 lines and 406/1054 branches for Realt
 
 Review strengthened the late permission grant and projection attempt checks. The restored offline run passed 13 tests again. [Main Android 164670210280](https://github.com/FlintChat/Flint/actions/jobs/164670210280) restored Gradle modules but failed 19 Robolectric classes in MavenArtifactFetcher. A separate cache now holds only the instrumented Android SDK. Only successful main pushes and main dispatches can save it, after both JVM variants and JaCoCo. Validate restored JARs against the accompanying SHA-512 sidecar before tests. This detects partial transfers, it does not independently authenticate the SDK publisher. No repository mirror, credential, privilege or exclusion changes.
 
+CodeRabbit follow-up covers the actual cache-save expression with 36 event, ref and hit combinations. The checker uses only literal comparisons and boolean operators. An in-memory mutation allowing the integration branch failed four negative cases and left the checkout unchanged.
+
 ## Test Evidence
 
 ```json
@@ -38,7 +40,7 @@ Review strengthened the late permission grant and projection attempt checks. The
       "kind": "automated",
       "area": "infrastructure",
       "command": "python -m unittest discover -s scripts/tests -p test_coverage_triggers.py",
-      "environment": "Windows with Git Bash, 10 passed. Includes corrupt and missing SDK checksum checks.",
+      "environment": "Windows with Git Bash, 11 passed. Includes corrupt and missing SDK checksum checks and 36 save-policy cases.",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "docs/audits/coverage-android09.md"

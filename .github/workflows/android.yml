@@ -9,6 +9,9 @@ on:
       - ".github/workflows/sonarqube.yml"
       - "sonar-project.properties"
       - ".cargo/**"
+      - "gradle/**"
+      - "*.gradle"
+      - "gradle.properties"
   push:
     branches: [main, integration]
   workflow_dispatch:
@@ -43,7 +46,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || "$GITHUB_REF" == "refs/heads/main" ]]; then
             printf 'native=true\njvm=true\npreview=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi

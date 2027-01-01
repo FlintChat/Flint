@@ -147,7 +147,7 @@ jobs:
             android=false
             screenshare=false
             if grep -Eq '^(server/|contracts/|infra/|compose)' <<<"${changed_files}"; then backend=true; fi
-            if grep -Eq '^(screenshare/android/|screenshare/ui/|gradle/|.*\.gradle$|gradle\.properties$)' <<<"${changed_files}"; then android=true; fi
+            if grep -Eq '^(screenshare/android/kotlin/|gradle/|[^/]*\.gradle$|gradle\.properties$)' <<<"${changed_files}"; then android=true; fi
             if grep -Eq '^(screenshare/|\.cargo/|Cargo\.toml$|Cargo\.lock$)' <<<"${changed_files}"; then screenshare=true; fi
           fi
           echo "backend_required=${backend}" >> "${GITHUB_OUTPUT}"
@@ -169,7 +169,6 @@ jobs:
       - name: Download backend verification artifact
         if: steps.coverage-scope.outputs.backend_required == 'true' && steps.coverage-artifacts.outputs.backend_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        continue-on-error: true
         with:
           name: ${{ steps.coverage-artifacts.outputs.backend_artifact_name }}
           run-id: ${{ steps.coverage-artifacts.outputs.backend_run_id }}
@@ -179,7 +178,6 @@ jobs:
       - name: Download Android coverage artifact
         if: steps.coverage-scope.outputs.android_required == 'true' && steps.coverage-artifacts.outputs.android_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        continue-on-error: true
         with:
           name: ${{ steps.coverage-artifacts.outputs.android_artifact_name }}
           run-id: ${{ steps.coverage-artifacts.outputs.android_run_id }}
@@ -189,7 +187,6 @@ jobs:
       - name: Download ScreenShare coverage artifact
         if: steps.coverage-scope.outputs.screenshare_required == 'true' && steps.coverage-artifacts.outputs.screenshare_run_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        continue-on-error: true
         with:
           name: ${{ steps.coverage-artifacts.outputs.screenshare_artifact_name }}
           run-id: ${{ steps.coverage-artifacts.outputs.screenshare_run_id }}
@@ -266,7 +263,7 @@ jobs:
           # covers the CI logic changed in the pull request.
           set -euo pipefail
           python3 -m pip install --disable-pip-version-check --no-input \
-            --only-binary=:all: 'coverage==7.18.1'
+            --only-binary=:all: 'coverage==7.18.1' 'cryptography==51.0.1'
           python3 -m coverage erase
           python3 -m coverage run --branch --source=.github/scripts,scripts \
             -m unittest discover -s scripts/tests -p 'test_coverage_triggers.py'
@@ -274,8 +271,12 @@ jobs:
             screenshare/scripts/test_release_gate.py
           python3 -m coverage run --append --branch --source=.github/scripts,scripts \
             -m unittest discover -s scripts/tests -p 'test_sonar_coverage_helpers.py'
+          python3 -m coverage run --append --branch --include=deploy/flint-publisher/native-publish.py \
+            -m unittest discover -s deploy/flint-publisher -p test_native_publish.py -v
+          python3 -m coverage run --append --branch --source=.github/scripts \
+            -m unittest discover -s scripts/tests -p test_resolve_sonar_coverage.py
           python3 -m coverage xml \
-            --include=.github/scripts/release_gate.py,scripts/sonar_coverage_helpers.py \
+            --include=.github/scripts/release_gate.py,.github/scripts/resolve_sonar_coverage.py,scripts/sonar_coverage_helpers.py,deploy/flint-publisher/native-publish.py \
             -o .sonar/ci-python-coverage.xml
           test -s .sonar/ci-python-coverage.xml
 
@@ -353,6 +354,8 @@ jobs:
           fi
           if [ "${changed_cpp}" = true ] && [ -f .sonar/native-file-drop.llvm-cov.txt ] && [ -f .sonar/compile_commands.json ]; then
             extra="${extra} -Dsonar.cfamily.compile-commands=.sonar/compile_commands.json"
+          fi
+          if [ -s .sonar/native-file-drop.llvm-cov.txt ]; then
             extra="${extra} -Dsonar.cfamily.llvm-cov.reportPath=.sonar/native-file-drop.llvm-cov.txt"
           fi
           if [ -n "$(find .sonar/jacoco -type f -name '*.xml' -print -quit)" ]; then

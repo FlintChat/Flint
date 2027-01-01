@@ -152,28 +152,54 @@ class PublisherTests(unittest.TestCase):
             json.loads(publisher.current.read_text())["version_code"], 20260
         )
 
+    def assert_rejected(self, publisher, request, payload, reason):
+        before = publisher.current.read_bytes(), publisher.state.read_bytes()
+        with patch.object(receiver, "apk_check") as check, self.assertRaisesRegex(ValueError, reason):
+            publisher.handle(request, io.BytesIO(payload))
+        check.assert_not_called()
+        self.assertEqual(before, (publisher.current.read_bytes(), publisher.state.read_bytes()))
+        self.assertEqual([], list(publisher.releases.iterdir()))
+
     def test_android_publish_rejects_stale_previous_manifest(self):
         publisher, request, payload = self.android_publisher()
         request["previous"] = "0" * 64
-        with patch.object(receiver, "apk_check"), self.assertRaisesRegex(ValueError, "Stale"):
-            publisher.handle(request, io.BytesIO(payload))
-        self.assertEqual([], list(publisher.releases.iterdir()))
+        self.assert_rejected(publisher, request, payload, "Stale")
 
     def test_android_publish_rejects_invalid_identity_before_writing(self):
-        publisher, request, payload = self.android_publisher()
-        raw = base64.b64decode(request["manifest"])
-        manifest = json.loads(raw)
-        manifest["abi"] = "x86_64"
-        request["manifest"] = base64.b64encode(json.dumps(manifest).encode()).decode()
-        with patch.object(receiver, "apk_check"), self.assertRaisesRegex(ValueError, "Invalid mobile identity"):
-            publisher.handle(request, io.BytesIO(payload))
-        self.assertEqual([], list(publisher.releases.iterdir()))
+        for key, value in (("abi", "x86_64"), ("package", "other"), ("min_sdk", 27),
+                           ("version_code", True), ("version_code", 2100000001),
+                           ("apk_signer_sha256", "0" * 64), ("bytes", 128 * 1024**2 + 1)):
+            with self.subTest(key=key, value=value):
+                publisher, request, payload = self.android_publisher()
+                manifest = json.loads(base64.b64decode(request["manifest"]))
+                manifest[key] = value
+                request["manifest"] = base64.b64encode(json.dumps(manifest).encode()).decode()
+                self.assert_rejected(publisher, request, payload, "Invalid mobile identity")
 
     def test_android_publish_rejects_truncated_payload(self):
         publisher, request, payload = self.android_publisher()
-        with patch.object(receiver, "apk_check"), self.assertRaisesRegex(ValueError, "Truncated"):
-            publisher.handle(request, io.BytesIO(payload[:-1]))
+        self.assert_rejected(publisher, request, payload[:-1], "Truncated")
+
+    def test_android_rejects_excess_and_tampered_bytes_before_apk_check(self):
+        publisher, request, payload = self.android_publisher()
+        self.assert_rejected(publisher, request, payload + b"x", "Excess transfer")
+        self.assert_rejected(publisher, request, b"x" * len(payload), "Artifact digest")
+
+    def test_android_newer_version_cannot_reuse_installed_code(self):
+        self.assert_rejected(*self.android_publisher(code=20259), "Downgrade")
+
+    def test_android_verifier_failure_leaves_retryable_state(self):
+        publisher, request, payload = self.android_publisher()
+        before = publisher.current.read_bytes(), publisher.state.read_bytes()
+        with patch.object(receiver, "apk_check", side_effect=ValueError("APK signer")), self.assertRaisesRegex(ValueError, "APK signer"):
+            publisher.handle(request, io.BytesIO(payload))
+        self.assertEqual(before, (publisher.current.read_bytes(), publisher.state.read_bytes()))
         self.assertEqual([], list(publisher.releases.iterdir()))
+        with patch.object(receiver, "apk_check") as check:
+            receipt = publisher.handle(request, io.BytesIO(payload))
+        check.assert_called_once()
+        self.assertEqual(receipt["record"]["code"], 20260)
+        self.assertFalse(receipt["duplicate"])
 
 
 if __name__ == "__main__":

@@ -504,3 +504,179 @@ fn real_os_signed_fixture_obeys_both_certificate_rosters() {
     prior.thumbprints = vec!["A".repeat(40)];
     assert!(orbitchat_release::verify_windows_package_publisher(&zip, &prior).is_err());
 }
+
+mod release_cli {
+    use super::*;
+    use ed25519_dalek::pkcs8::EncodePrivateKey;
+    use std::{
+        path::Path,
+        process::{Command, Output, Stdio},
+    };
+
+    fn run(root: &Path, args: &[&str], key: Option<&SigningKey>) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_orbitchat-release"));
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command
+            .current_dir(root)
+            .args(args)
+            .env_remove("ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if let Some(key) = key {
+            let encoded = STANDARD.encode(key.to_pkcs8_der().unwrap().as_bytes());
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(encoded.as_bytes())
+                .unwrap();
+        }
+        child.wait_with_output().unwrap()
+    }
+
+    fn result(output: Output) -> serde_json::Value {
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    fn trust(root: &Path, key: &SigningKey) {
+        let der = key.verifying_key().to_public_key_der().unwrap();
+        let data = json!({"profile":"fixture","source":"https://localhost/native/",
+            "keys":{"fixture":STANDARD.encode(der.as_bytes())}});
+        fs::write(root.join("config.json"), data.to_string()).unwrap();
+    }
+
+    #[test]
+    fn signs_verifies_and_refreshes_an_owned_package_without_overwriting_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (_, key, _) = fixture(root);
+        trust(root, &key);
+        let package = root.join("native.zip");
+        let create = [
+            "manifest",
+            "--config",
+            "config.json",
+            "--key-id",
+            "fixture",
+            "--key-source",
+            "stdin",
+            "--version",
+            "0.1.1",
+            "--minimum",
+            "0.1.0",
+            "--windows",
+            package.to_str().unwrap(),
+            "--output",
+            "signed.json",
+        ];
+        let receipt = result(run(root, &create, Some(&key)));
+        assert_eq!(receipt["status"], "signed");
+        let signed = fs::read(root.join("signed.json")).unwrap();
+        let verify = |file: &str| {
+            run(
+                root,
+                &[
+                    "verify-manifest",
+                    "--config",
+                    "config.json",
+                    "--manifest",
+                    file,
+                ],
+                None,
+            )
+        };
+        let verified = result(verify("signed.json"));
+        assert_eq!(verified["version"], "0.1.1");
+        assert_eq!(verified["manifest_sha256"], receipt["sha256"]);
+        assert!(!run(root, &create, Some(&key)).status.success());
+        assert_eq!(fs::read(root.join("signed.json")).unwrap(), signed);
+        let refresh = [
+            "refresh-manifest",
+            "--config",
+            "config.json",
+            "--key-id",
+            "fixture",
+            "--key-source",
+            "stdin",
+            "--previous-manifest",
+            "signed.json",
+            "--hours",
+            "48",
+            "--output",
+            "renewed.json",
+        ];
+        let renewed = result(run(root, &refresh, Some(&key)));
+        assert_ne!(renewed["sha256"], receipt["sha256"]);
+        assert_eq!(result(verify("renewed.json"))["version"], "0.1.1");
+        let mut altered: serde_json::Value = serde_json::from_slice(&signed).unwrap();
+        altered["payload"]["releaseVersion"] = json!("0.1.2");
+        fs::write(root.join("altered.json"), altered.to_string()).unwrap();
+        let fail = verify("altered.json");
+        assert_eq!(fail.status.code(), Some(1));
+        assert!(fail.stdout.is_empty());
+    }
+
+    #[test]
+    fn invalid_options_and_missing_credentials_fail_before_writing() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let (_, key, _) = fixture(root);
+        trust(root, &key);
+        for (args, reason) in [
+            (vec![], "Missing release action"),
+            (
+                vec!["manifest", "--config"],
+                "Invalid or duplicate release argument",
+            ),
+            (
+                vec!["manifest", "--config", "config.json", "--config", "other"],
+                "Invalid or duplicate release argument",
+            ),
+            (
+                vec!["manifest", "--config", "config.json", "--output", "result"],
+                "Metadata signing credentials unavailable",
+            ),
+            (
+                vec!["manifest", "--config", "config.json", "--unknown", "bad"],
+                "Unknown signing argument",
+            ),
+            (
+                vec!["publish", "--config", "config.json", "--output", "result"],
+                "Unknown publication argument",
+            ),
+            (
+                vec![
+                    "verify-windows-file",
+                    "--config",
+                    "config.json",
+                    "--file",
+                    "native.zip",
+                ],
+                "Trusted Windows bootstrap requires production/private policy",
+            ),
+            (
+                vec!["unknown", "--config", "config.json"],
+                "Unknown release action",
+            ),
+        ] {
+            let output = run(root, &args, None);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+            let err: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+            assert_eq!(err["message"], reason, "{args:?}");
+            assert!(!root.join("result").exists());
+        }
+    }
+}

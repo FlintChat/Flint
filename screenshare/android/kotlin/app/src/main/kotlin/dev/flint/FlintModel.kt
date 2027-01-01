@@ -138,8 +138,8 @@ internal class FlintModel private constructor(
         }
     }
     private val pendingDelivery = mutableMapOf<String, MessagePosition>()
-    private val deliveries = object : LruCache<String, MessagePosition>(128) {}
-    private val readPositions = object : LruCache<String, PeerRead>(128) {}
+    private val deliveries = LruCache<String, MessagePosition>(128)
+    private val readPositions = LruCache<String, PeerRead>(128)
     private var typingSent: Long? = null
     private var stopTypingJob: Job? = null
     private var peerTypingJob: Job? = null
@@ -194,7 +194,7 @@ internal class FlintModel private constructor(
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     // Shared-media cells re-entered composition used to refetch every message.
-    private val sharedAttachmentsCache = object : LruCache<String, List<Attachment>>(64) {}
+    private val sharedAttachmentsCache = LruCache<String, List<Attachment>>(64)
     private val mediaSaves = mutableMapOf<File, Int>()
 
     override fun onCleared() {

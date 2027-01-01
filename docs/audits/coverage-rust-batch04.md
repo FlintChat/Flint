@@ -32,6 +32,19 @@ Device selection covers 271/443 lines, attachment downloads 128/152,
 GPU encoder 324/804, theme editor 227/234 and sidebar images 248/274.
 Actual driver integration and display capture require appropriate hardware.
 
+## Review verification
+
+At e7a3948003dbabefa0b5d9967337b721ab19d819, the command below passed
+all eight encoder protocol and six download controller tests on Windows.
+This includes `switching_rooms_discards_the_pending_target_and_allows_the_next_request`,
+which changed rooms before dispatch and checked that only the second destination
+was used. The encoder test verifies options on their correct side of the FFmpeg
+input boundary. See the same command in the structured evidence below.
+
+```text
+cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --bin screenshare -- gpu_encoder::protocol_tests chat::downloads::controller_tests
+```
+
 ## Summary
 
 Add 93 Rust test definitions covering account state, network and session errors, consent, updater recovery, Slint controls, devices, downloads and encoder protocols. The code changes isolate existing decisions and platform boundaries. Tests use loopback, disposable files and a headless software renderer. No workflow changes or new coverage exclusions. Separate evidence for the earlier iterations is in docs/audits/coverage-rust-batch02.md and coverage-rust-batch03.md.
@@ -61,6 +74,16 @@ Add 93 Rust test definitions covering account state, network and session errors,
       "result": "PASS",
       "source": "self-reported",
       "artifact": "E:/Temp/flint-art04.log (25 + 8 + 9 passed)"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --lib --bin screenshare -- gpu_encoder::protocol_tests chat::downloads::controller_tests",
+      "environment": "Windows, Rust 1.98.0, revision e7a3948003dbabefa0b5d9967337b721ab19d819",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "E:/Temp/flint-review455.log (8 encoder + 6 download controller tests passed)"
     },
     {
       "platform": "Windows",

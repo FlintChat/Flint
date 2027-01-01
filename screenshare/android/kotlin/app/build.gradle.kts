@@ -19,6 +19,7 @@ val localStorage = providers.gradleProperty("flintLocalStorage").orNull ?: "http
 android {
     namespace = "dev.flint"
     compileSdk = 35
+    testOptions.unitTests.isIncludeAndroidResources = true
     buildToolsVersion = "35.0.0"
     defaultConfig {
         applicationId = "dev.flint"
@@ -82,6 +83,9 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation(platform("androidx.compose:compose-bom:2025.08.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("org.mockito:mockito-core:5.18.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("junit:junit:4.13.2")
@@ -137,3 +141,12 @@ fun registerJacocoUnitTestReport(variant: String) {
 
 registerJacocoUnitTestReport("debug")
 registerJacocoUnitTestReport("release")
+
+// Robolectric loads Compose classes without a file URL. Collect their probes
+// while leaving the JVM's dynamically generated reflection accessors alone.
+tasks.withType<Test>().configureEach {
+    extensions.configure<org.gradle.testing.jacoco.plugins.JacocoTaskExtension> {
+        isIncludeNoLocationClasses = true
+        excludes = listOf("jdk.internal.*")
+    }
+}

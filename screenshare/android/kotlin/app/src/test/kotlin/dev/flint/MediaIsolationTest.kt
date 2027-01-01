@@ -1,6 +1,7 @@
 package dev.flint
 
 import android.app.Activity
+import io.livekit.android.events.RoomEvent
 import android.content.Intent
 import android.util.DisplayMetrics
 import io.livekit.android.audio.AudioBufferCallback
@@ -536,5 +537,69 @@ class MediaIsolationTest {
         assertTrue(f.cameraPublished)
         assertEquals("active",f.state().getJSONObject("camera").getString("phase"))
         f.bridge.destroy()
+    }
+
+    private fun Fixture.subscribe(track: RemoteAudioTrack, source: Track.Source) {
+        val event = mock(RoomEvent.TrackSubscribed::class.java, RETURNS_DEEP_STUBS)
+        `when`(event.track).thenReturn(track)
+        `when`(event.publication.source).thenReturn(source)
+        bridge.handleRoomEvent(room, "fixture", 0, event)
+    }
+
+    private fun Fixture.unsubscribe(track: RemoteAudioTrack) {
+        val event = mock(RoomEvent.TrackUnsubscribed::class.java)
+        `when`(event.track).thenReturn(track)
+        bridge.handleRoomEvent(room, "fixture", 0, event)
+    }
+
+    @Test fun remoteScreenAudioCountsAudiblePcmFramesWithoutConsumingTheSdkBuffer() = runTest {
+        val f = Fixture(this)
+        try {
+            val screen = mock(RemoteAudioTrack::class.java)
+            f.subscribe(screen, Track.Source.SCREEN_SHARE_AUDIO)
+            val sink = org.mockito.ArgumentCaptor.forClass(livekit.org.webrtc.AudioTrackSink::class.java)
+            verify(screen).addSink(sink.capture() ?: livekit.org.webrtc.AudioTrackSink { _, _, _, _, _, _ -> })
+            val buffer = ByteBuffer.allocateDirect(6).order(ByteOrder.nativeOrder())
+                .putShort(0, 1000).putShort(2, 128).putShort(4, -128)
+            buffer.position(2)
+            sink.value.onData(buffer, 16, 48000, 1, 2, 0)
+            assertEquals(2, buffer.position())
+            assertEquals(0, f.state().getInt("screenAudioNonzero"))
+            buffer.putShort(4, -129)
+            sink.value.onData(buffer, 16, 48000, 1, 2, 1)
+            sink.value.onData(buffer, 8, 48000, 1, 4, 2)
+            val state = f.state()
+            assertEquals(3, state.getInt("screenAudioFrames"))
+            assertEquals(1, state.getInt("screenAudioNonzero"))
+            assertEquals(1, state.getInt("remoteAudioTracks"))
+            f.unsubscribe(screen)
+            verify(screen).removeSink(sink.value)
+            assertEquals(0, f.state().getInt("remoteAudioTracks"))
+        } finally { f.bridge.destroy() }
+    }
+
+    @Test fun remoteAudioUsesSeparateClampedGainsAndStopsUpdatingUnsubscribedTracks() = runTest {
+        val f = Fixture(this)
+        try {
+            val screen = mock(RemoteAudioTrack::class.java)
+            val voice = mock(RemoteAudioTrack::class.java)
+            f.subscribe(screen, Track.Source.SCREEN_SHARE_AUDIO)
+            f.subscribe(voice, Track.Source.MICROPHONE)
+            assertEquals(2, f.state().getInt("remoteAudioTracks"))
+            verify(voice, never()).addSink(any() ?: livekit.org.webrtc.AudioTrackSink { _, _, _, _, _, _ -> })
+            clearInvocations(screen, voice)
+            assertEquals("OK", f.bridge.request("rtcVolumes", """{"id":"fixture","voice":1.5,"screen":-0.1}"""))
+            advanceUntilIdle()
+            verify(voice).setVolume(1.0)
+            verify(screen).setVolume(0.0)
+            f.unsubscribe(screen)
+            clearInvocations(screen)
+            assertEquals("OK", f.bridge.request("rtcVolumes", """{"id":"fixture","voice":0.4,"screen":0.75}"""))
+            advanceUntilIdle()
+            verify(voice).setVolume(0.4)
+            verify(screen, never()).setVolume(anyDouble())
+            assertEquals(1, f.state().getInt("remoteAudioTracks"))
+            assertFalse(f.state().getBoolean("microphoneEnabled"))
+        } finally { f.bridge.destroy() }
     }
 }

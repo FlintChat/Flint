@@ -2,11 +2,10 @@ use orbitchat_update::process::{
     health, hidden, output, output_wait, package_health, package_identity, start_and_confirm,
     wait_owner_ready,
 };
-use orbitchat_update_core::{Error, config};
+use orbitchat_update_core::{Error, config, install::PortableTransaction};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::OnceLock,
@@ -301,15 +300,22 @@ fn owner_callback_failure_is_propagated_without_terminating_the_owner() {
     hidden(&mut command);
     let mut child = command
         .arg("--hold")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut line)
-        .unwrap();
-    assert_eq!(line.trim(), "waiting");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !dir.path().join("owner-ready").exists() {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "owner exited before ready"
+        );
+        assert!(
+            Instant::now() < deadline,
+            "owner failed to signal readiness"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let err = wait_owner_ready(child.id(), &helper, || {
         panic!("wrong owner was acknowledged")
     })
@@ -322,8 +328,19 @@ fn owner_callback_failure_is_propagated_without_terminating_the_owner() {
     assert_eq!(err.code, "cancelled");
     assert!(child.try_wait().unwrap().is_none());
     wait_owner_ready(child.id(), &app, || {
-        child.stdin.take().unwrap().write_all(b"release")?;
-        assert!(child.wait()?.success());
+        fs::write(dir.path().join("release"), b"")?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(status) = child.try_wait()? {
+                assert!(status.success());
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "owner did not exit after release"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
         Ok(())
     })
     .unwrap();
@@ -333,12 +350,15 @@ fn owner_callback_failure_is_propagated_without_terminating_the_owner() {
 fn timeout_reaps_the_child_with_open_pipes_before_the_next_command() {
     let dir = tempdir().unwrap();
     let (app, _) = candidate(dir.path());
-    let err = output(
-        Command::new(&app).arg("--timeout"),
-        Duration::from_millis(200),
-    )
-    .unwrap_err();
+    let err = output(Command::new(&app).arg("--timeout"), Duration::from_secs(2)).unwrap_err();
     assert_eq!(err.code, "timeout");
+    assert!(
+        dir.path().join("lock-acquired").is_file(),
+        "fixture did not acquire its lock before timeout"
+    );
+    let lock = fs::File::open(dir.path().join("timeout-lock")).unwrap();
+    lock.try_lock()
+        .expect("timed-out child still holds the lock");
     assert!(!dir.path().join("unexpected-completion").exists());
     let info = output(
         Command::new(&app).arg("--build-info"),
@@ -377,6 +397,12 @@ fn stale_receipt_from_another_process_does_not_authorize_an_early_exit() {
         "update_trust_identity":"fixture"});
     let bytes = serde_json::to_vec(&stale).unwrap();
     fs::write(tx.join("startup-ready.json"), &bytes).unwrap();
+    // Check PID binding independently of the race between the first poll
+    // and the candidate exiting. All other receipt fields remain identical.
+    let version = "2.0.0".parse().unwrap();
+    let pid = std::process::id();
+    assert!(PortableTransaction::startup_ready_at(&tx, pid, &version, "fixture").unwrap());
+    assert!(!PortableTransaction::startup_ready_at(&tx, pid ^ 1, &version, "fixture").unwrap());
     assert_eq!(
         start(&tx, dir.path()).unwrap_err().message,
         "New application exited before usable startup"

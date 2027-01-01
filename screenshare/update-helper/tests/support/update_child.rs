@@ -1,7 +1,7 @@
 //! Standalone helper for process_output. Only reads and writes its temporary directory.
 use std::{
     env, fs,
-    io::{Read, Write},
+    io::Write,
     time::{Duration, Instant},
 };
 
@@ -24,13 +24,17 @@ fn main() {
             }
         }
         "--hold" => {
-            println!("waiting");
-            std::io::stdout().flush().unwrap();
-            let mut input = String::new();
-            std::io::stdin().read_to_string(&mut input).unwrap();
-            assert_eq!(input, "release");
+            fs::write(root.join("owner-ready"), b"").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !root.join("release").exists() {
+                assert!(Instant::now() < deadline, "test did not release its owner");
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         "--timeout" => {
+            let lock = fs::File::create(root.join("timeout-lock")).unwrap();
+            lock.lock().unwrap();
+            fs::write(root.join("lock-acquired"), b"").unwrap();
             std::io::stdout().write_all(&[b'o'; 8192]).unwrap();
             std::io::stderr().write_all(&[b'e'; 8192]).unwrap();
             std::thread::sleep(Duration::from_secs(8));

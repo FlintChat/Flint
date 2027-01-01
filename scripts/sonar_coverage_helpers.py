@@ -19,6 +19,21 @@ def validate_backend_audit(report: Path, root: Path) -> None:
     _validate_records(ET.parse(report), root, expected)
 
 
+def normalize_screenshare_tools(report: Path, root: Path) -> None:
+    """Check all three measured scripts against the scanner checkout."""
+    tree = ET.parse(report)
+    expected = {f"screenshare/scripts/{name}.py" for name in ("package-runtime", "headless-checks", "task-report")}
+    _validate_records(tree, root, expected)
+    sources = tree.findall("./sources/source")
+    if len(sources) != 1 or (sources[0].text or "").strip() not in ("", "."):
+        raise ValueError("ScreenShare coverage must be relative to the repository root")
+    for entry in tree.findall("./packages/package/classes/class"):
+        if not any(int(line.attrib["hits"]) for line in entry.findall("./lines/line")):
+            raise ValueError(f"No executed coverage lines for {entry.attrib['filename']}")
+    sources[0].text = "."
+    tree.write(report, encoding="utf-8", xml_declaration=True)
+
+
 def normalize_migrations(report: Path, root: Path) -> None:
     """Map the isolated /app migration tree onto tracked server/ paths."""
     tree = ET.parse(report)
@@ -38,7 +53,7 @@ def _validate_records(tree: ET.ElementTree, root: Path, expected: set[str]) -> N
     classes = tree.findall("./packages/package/classes/class")
     names = [entry.get("filename") for entry in classes]
     if not expected or set(names) != expected or len(names) != len(expected):
-        raise ValueError("Backend coverage source set is incomplete, duplicated or misaligned")
+        raise ValueError("Coverage source set is incomplete, duplicated or misaligned")
     executed = False
     for entry in classes:
         filename = entry.attrib["filename"]
@@ -54,7 +69,7 @@ def _validate_records(tree: ET.ElementTree, root: Path, expected: set[str]) -> N
         if not seen:
             raise ValueError(f"Missing coverage lines for {filename}")
     if not executed:
-        raise ValueError("Backend coverage contains no executed lines")
+        raise ValueError("Coverage contains no executed lines")
 
 
 def filter_compile_commands(entries: list[dict]) -> list[dict]:

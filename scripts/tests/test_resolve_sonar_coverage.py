@@ -1,5 +1,8 @@
 import importlib.util
+import io
+import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -134,6 +137,66 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                     sleep_fn=lambda _: self.fail("resolved Android artifact must not sleep"),
                 )
         self.assertEqual(result["android_run_id"], "44")
+
+    def test_exact_sha_selects_latest_live_artifact_and_appends_outputs(self):
+        run = {
+            "id": 31, "name": "Backend", "head_sha": "a" * 40,
+            "status": "completed", "conclusion": "success", "run_started_at": "2027-01-01T10:00:00Z",
+        }
+        runs = {"workflow_runs": [
+            run,
+            dict(run, id=32, head_sha="b" * 40, run_started_at="2027-01-01T11:00:00Z"),
+            dict(run, id=30, run_started_at="2027-01-01T09:00:00Z"),
+        ]}
+        artifacts = {"artifacts": [
+            {"name": "backend-verification-31-2", "expired": False, "created_at": "2027-01-01T10:10:00Z"},
+            {"name": "backend-verification-31-1", "expired": False, "created_at": "2027-01-01T10:05:00Z"},
+            {"name": "backend-verification-31-3", "expired": True, "created_at": "2027-01-01T10:15:00Z"},
+            {"name": "other", "expired": False, "created_at": "2027-01-01T10:20:00Z"},
+        ]}
+        for order in ("newest first", "oldest first"):
+            with self.subTest(order=order), tempfile.TemporaryDirectory() as tmp:
+                if order == "oldest first":
+                    runs["workflow_runs"].reverse()
+                    artifacts["artifacts"].reverse()
+                output = Path(tmp) / "outputs"
+                output.write_text("previous=ok\n", encoding="utf-8")
+                responses = [io.BytesIO(json.dumps(obj).encode()) for obj in [runs, artifacts]]
+                with patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}), patch.object(
+                    MODULE, "urlopen", side_effect=responses
+                ) as transport:
+                    result = MODULE.resolve(sleep_fn=lambda _: self.fail("unexpected wait"))
+                urls = [call.args[0].full_url for call in transport.call_args_list]
+                self.assertEqual(urls, [
+                    "https://api.github.com/repos/FlintChat/Flint/actions/runs?head_sha=" + "a" * 40 + "&per_page=100",
+                    "https://api.github.com/repos/FlintChat/Flint/actions/runs/31/artifacts?per_page=100",
+                ])
+                self.assertEqual(result, {"backend_run_id": "31", "backend_artifact_name": "backend-verification-31-2"})
+                self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
+                                 {"previous": "ok", **result})
+
+    def test_newer_failed_run_blocks_reuse_of_an_earlier_success(self):
+        run = {"id": 20, "head_sha": "a" * 40, "name": "Backend", "status": "completed",
+               "run_started_at": "2027-01-01T10:00:00Z", "conclusion": "success"}
+        failed = dict(run, id=21, run_started_at="2027-01-01T10:30:00Z", conclusion="failure")
+        with patch.object(MODULE, "api", return_value={"workflow_runs": [failed, run]}) as api:
+            self.assertEqual(MODULE.resolve(sleep_fn=lambda _: self.fail("unexpected wait")), {})
+            api.assert_called_once()
+
+    def test_missing_token_never_contacts_github(self):
+        with patch.dict(os.environ, {"GH_TOKEN": ""}), patch.object(MODULE, "urlopen") as transport:
+            self.assertEqual(MODULE.resolve(), {})
+            transport.assert_not_called()
+
+    def test_transient_error_and_delayed_discovery_respect_the_deadline(self):
+        waits = []
+        with patch.object(MODULE.time, "monotonic", side_effect=[0, 0, 15, 15, 30]), patch.object(
+            MODULE, "api", side_effect=[TimeoutError(), {"workflow_runs": []}]
+        ) as api:
+            result = MODULE.resolve(deadline_seconds=30, discovery_grace_seconds=60, sleep_fn=waits.append)
+        self.assertEqual(result, {})
+        self.assertEqual(waits, [15, 15])
+        self.assertEqual(api.call_count, 2)
 
 
 if __name__ == "__main__":

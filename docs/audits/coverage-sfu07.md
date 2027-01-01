@@ -8,6 +8,8 @@ CodeQL flagged the temporary issuer in the initial server configuration. The iss
 
 [Initial hosted attempt](https://github.com/FlintChat/Flint/actions/runs/53158591622) passed both lavfi cases, FFplay and the offscreen font check. Docker rejected the static node IP on an automatically allocated subnet. The runner now creates an explicit private subnet and retries only a Docker IPAM collision. Review added strict process-list validation and bounded cleanup on a failed connection.
 
+[Linux on 5a91b7ef](https://github.com/FlintChat/Flint/actions/runs/53160766800/job/164620587143) confirmed all four headless cases and all four exact SFU cases, including decoded H.264 frames and replacement teardown. Artifact 18411446166 contains 1,074/1,644 RTC lines hit versus 326/1,644 on b8829794. This comparison predates the #460 sync. The new main revision needs its own analysis.
+
 ## Test Evidence
 
 ```json
@@ -75,6 +77,16 @@ CodeQL flagged the temporary issuer in the initial server configuration. The iss
       "source": "self-reported",
       "artifact": "https://github.com/FlintChat/Flint/actions/runs/53158591622/job/164613737240",
       "reason": "Docker rejected the original automatic subnet. Fixed in follow-up, see latest checks."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python3 screenshare/tests/support/run_local_sfu.py --coverage",
+      "environment": "Ubuntu 24.04 at 5a91b7ef, four exact SFU cases passed",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53160766800/job/164620587143"
     }
   ],
   "limitations": [

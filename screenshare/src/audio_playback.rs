@@ -149,6 +149,14 @@ impl Player {
     }
 
     pub async fn write(&mut self, pcm: &[u8]) -> std::io::Result<()> {
+        self.write_with(pcm, player_command).await
+    }
+
+    async fn write_with(
+        &mut self,
+        pcm: &[u8],
+        command_for: impl FnOnce(&str) -> tokio::process::Command,
+    ) -> std::io::Result<()> {
         use tokio::io::AsyncWriteExt;
         if self.route.has_changed().unwrap_or(false) {
             self.child.take();
@@ -162,7 +170,7 @@ impl Player {
             let resolved = self.route.borrow_and_update().resolved.clone();
             let device = if self.fallback { String::new() } else { resolved };
             self.retry = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
-            self.child = Some(player_command(&device).spawn()?);
+            self.child = Some(command_for(&device).spawn()?);
             self.retry = None;
         }
         let input = self.child.as_mut().unwrap().stdin.as_mut().unwrap();
@@ -243,6 +251,10 @@ pub fn start() -> Result<tokio::process::Child, String> {
         "Could not start call playback. Check the audio service and installed media tools.".into()
     })
 }
+
+#[cfg(test)]
+#[path = "../tests/support/audio_delivery.rs"]
+mod delivery_tests;
 
 #[cfg(test)]
 mod tests {

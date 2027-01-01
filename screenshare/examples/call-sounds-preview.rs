@@ -1,3 +1,6 @@
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/artwork_window.rs"]
+mod artwork_window;
 #[path = "../src/process.rs"]
 pub mod process;
 use slint::{

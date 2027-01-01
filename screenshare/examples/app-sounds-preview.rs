@@ -1,5 +1,8 @@
 #[path = "support/outputs.rs"]
 mod preview_outputs;
+#[cfg(all(test, unix, not(target_os = "android")))]
+#[path = "../tests/support/artwork_window.rs"]
+mod artwork_window;
 #[path = "../src/process.rs"]
 pub mod process;
 #[cfg(unix)]

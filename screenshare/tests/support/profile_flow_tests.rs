@@ -334,14 +334,16 @@ fn replacing_a_queued_removal_writes_only_the_most_recent_image_intent() {
         }),
     );
     f.run(app, move |hub| async move {
-        // Hold both writes until the newer choice has invalidated the first.
+        // Each task must pass its early cancellation check while the write gate is held.
         let writing = hub.profile_image_write.lock().await;
         hub.change_profile_image(None, true).unwrap();
+        hub.profile_write_ready.notified().await;
         hub.change_profile_image(None, true).unwrap();
+        hub.profile_write_ready.notified().await;
         assert!(hub.pending_work());
         drop(writing);
         while hub.pending_work() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
+            tokio::task::yield_now().await;
         }
         assert_eq!(
             *seen.lock().unwrap(),

@@ -210,3 +210,132 @@ fn restart_boundaries_cover_warmup_and_rate_only_recovery() {
         );
     }
 }
+
+#[cfg(feature = "synthetic-media-tests")]
+#[tokio::test]
+async fn software_h264_access_unit_decodes_to_the_supplied_luma_plane() {
+    // Disable software lookahead so the next delimiter arrives before EOF.
+    // The production stream pump must return the first complete frame while live.
+    let mut pixels = vec![70; 32 * 32];
+    pixels.resize(32 * 32 * 3 / 2, 128);
+    let cancel = CancellationToken::new();
+    let mut cmd = tokio::process::Command::from(crate::process::command("ffmpeg"));
+    cmd.args([
+        "-nostdin",
+        "-v",
+        "error",
+        "-probesize",
+        "32",
+        "-analyzeduration",
+        "0",
+        "-f",
+        "rawvideo",
+        "-pixel_format",
+        "yuv420p",
+        "-video_size",
+        "32x32",
+        "-framerate",
+        "1",
+        "-i",
+        "pipe:0",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-g",
+        "1",
+        "-tune",
+        "zerolatency",
+        "-threads",
+        "1",
+        "-bsf:v",
+        "h264_metadata=aud=insert",
+        "-flush_packets",
+        "1",
+        "-f",
+        "h264",
+        "pipe:1",
+    ])
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .kill_on_drop(true);
+    let (mut encoder, packet) = start_stream(cmd, Codec::H264, &pixels, &cancel)
+        .await
+        .expect("FFmpeg software encoder must produce a key frame");
+    cancel.cancel();
+    tokio::time::timeout(Duration::from_secs(5), encoder.child.wait())
+        .await
+        .expect("encoder should close on pipe shutdown")
+        .unwrap();
+    let mut decoder = tokio::process::Command::from(crate::process::command("ffmpeg"));
+    let mut child = decoder
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-threads",
+            "1",
+            "-f",
+            "h264",
+            "-i",
+            "pipe:0",
+            "-frames:v",
+            "1",
+            "-threads",
+            "1",
+            "-pix_fmt",
+            "yuv420p",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&packet)
+        .await
+        .unwrap();
+    let output = tokio::time::timeout(Duration::from_secs(5), child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout.len(), pixels.len());
+    assert!(output
+        .stdout
+        .iter()
+        .zip(pixels.iter())
+        .all(|(sample, expected)| sample.abs_diff(*expected) <= 3));
+}
+
+#[cfg(feature = "synthetic-media-tests")]
+#[tokio::test]
+async fn unsupported_encoder_does_not_publish_a_running_stream() {
+    let stop = CancellationToken::new();
+    let pixels = vec![128; 32 * 32 * 3 / 2];
+    let running = launch(
+        "flint_no_such_encoder",
+        Codec::H264,
+        32,
+        32,
+        1,
+        100_000,
+        &pixels,
+        &stop,
+        None,
+    )
+    .await;
+    stop.cancel();
+    assert!(running.is_none());
+}

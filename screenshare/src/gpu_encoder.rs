@@ -344,8 +344,17 @@ async fn launch(
     cancel: &CancellationToken,
     device: Option<&str>,
 ) -> Option<(Running, Vec<u8>)> {
+    let cmd = encoder_command(name, codec, width, height, fps, bitrate, device);
+    start_stream(cmd, codec, first, cancel).await
+}
+
+async fn start_stream(
+    mut cmd: tokio::process::Command,
+    codec: Codec,
+    first: &[u8],
+    cancel: &CancellationToken,
+) -> Option<(Running, Vec<u8>)> {
     let hevc = codec == Codec::Hevc;
-    let mut cmd = encoder_command(name, codec, width, height, fps, bitrate, device);
     let mut child = cmd.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;

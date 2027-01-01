@@ -135,6 +135,46 @@ struct ScreenAudio {
     sid: livekit::id::TrackSid,
     stop: CancellationToken,
 }
+// Keep generation changes and permit revocation under the same lock.
+// Capture workers only need the generation to ignore obsolete events.
+#[derive(Default)]
+struct CaptureRequests {
+    permit: Mutex<Option<CancellationToken>>,
+    generation: AtomicU64,
+}
+
+impl CaptureRequests {
+    fn request(&self, parent: &CancellationToken) -> (CancellationToken, u64) {
+        let mut permit = self.permit.lock().unwrap();
+        if let Some(old) = permit.take() {
+            old.cancel();
+        }
+        let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let token = parent.child_token();
+        *permit = Some(token.clone());
+        (token, id)
+    }
+    fn cancel(&self, local: &Mutex<Option<Frame>>) -> u64 {
+        let mut permit = self.permit.lock().unwrap();
+        let old = self.generation.fetch_add(1, Ordering::AcqRel);
+        if let Some(token) = permit.take() {
+            token.cancel();
+        }
+        *local.lock().unwrap() = None;
+        old
+    }
+    fn requested(&self) -> bool {
+        self.permit
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|token| !token.is_cancelled())
+    }
+    fn current(&self, id: u64) -> bool {
+        self.generation.load(Ordering::Acquire) == id
+    }
+}
+
 pub struct Rtc {
     connection: u64,
     runtime: tokio::runtime::Handle,
@@ -150,8 +190,7 @@ pub struct Rtc {
     audio_playback_cancel: Mutex<std::collections::HashMap<livekit::id::TrackSid, CancellationToken>>,
     receive_gains: Mutex<(f32, f32)>,
     capture: tokio::sync::Mutex<Option<CaptureRun>>,
-    capture_permit: Mutex<Option<CancellationToken>>,
-    capture_generation: AtomicU64,
+    requests: CaptureRequests,
     screen_audio: Mutex<Option<ScreenAudio>>,
     screen_audio_pending: AtomicBool,
     screen_audio_pending_stop: Mutex<Option<CancellationToken>>,
@@ -192,6 +231,52 @@ fn dimensions(value: &str) -> (u32, u32) {
         })
         .unwrap_or((1280, 720))
 }
+async fn await_connection<T, E>(
+    cancel: &CancellationToken,
+    connect: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, (&'static str, &'static str)> {
+    tokio::select! {
+        _ = cancel.cancelled() => Err(("cancelled", "Call was cancelled.")),
+        result = tokio::time::timeout(Duration::from_secs(20), connect) => match result {
+            Err(_) => Err(("timeout", "Media connection timed out.")),
+            Ok(Err(_)) => Err(("transport", "Media transport could not connect.")),
+            Ok(Ok(value)) => Ok(value),
+        },
+    }
+}
+
+fn negotiate_video_codec(
+    requested: crate::video_policy::Codec,
+    send: &[crate::video_policy::Codec],
+    peers: impl IntoIterator<Item = std::collections::HashMap<String, String>>,
+) -> Result<(crate::video_policy::Codec, Option<&'static str>), String> {
+    let mut receivers = Vec::new();
+    for attributes in peers {
+        if let Some(value) = attributes.get("orbitchat_video_receive_codecs") {
+            receivers.push(
+                value
+                    .split(',')
+                    .filter_map(|c| match c {
+                        "h264" => Some(crate::video_policy::Codec::H264),
+                        "h265" => Some(crate::video_policy::Codec::Hevc),
+                        "av1" => Some(crate::video_policy::Codec::Av1),
+                        _ => None,
+                    })
+                    .collect(),
+            );
+        } else if requested == crate::video_policy::Codec::H264
+            && send.contains(&requested)
+        {
+            // Legacy peer: ordinary H.264 SDP negotiation is retained. This
+            // is not used as proof for an advanced-codec fallback.
+            receivers.push(vec![crate::video_policy::Codec::H264]);
+        } else {
+            return Err("Receiver has not advertised codec capabilities. Update the receiver/server, or select H.264 explicitly.".into());
+        }
+    }
+    crate::video_policy::choose(requested, send, &receivers)
+}
+
 async fn next_room_event(
     stop: &CancellationToken,
     receive: impl std::future::Future<Output = Option<RoomEvent>>,
@@ -345,14 +430,10 @@ impl Rtc {
             record("media_playout_selected", &[("connection",Diagnostic::Count(connection)),("route",Diagnostic::Code("system_output"))]);
         }
         let started = std::time::Instant::now();
-        let connected = tokio::select! {
-            _=cancel.cancelled()=>Err(("cancelled", "Call was cancelled.")),
-            result=tokio::time::timeout(Duration::from_secs(20),Room::connect(url,token,RoomOptions::default()))=>match result {
-                Err(_)=>Err(("timeout", "Media connection timed out.")),
-                Ok(Err(_))=>Err(("transport", "Media transport could not connect.")),
-                Ok(Ok(value))=>Ok(value),
-            },
-        };
+        let connected = await_connection(
+            &cancel,
+            Room::connect(url, token, RoomOptions::default()),
+        ).await;
         let (room, mut events) = connected.map_err(|(stage, message)| {
             record(
                 "media_connect_failed",
@@ -386,8 +467,7 @@ impl Rtc {
             audio_playback_cancel: Mutex::new(std::collections::HashMap::new()),
             receive_gains: Mutex::new((1.0, 1.0)),
             capture: tokio::sync::Mutex::new(None),
-            capture_permit: Mutex::new(None),
-            capture_generation: AtomicU64::new(0),
+            requests: CaptureRequests::default(),
             screen_audio: Mutex::new(None),
             screen_audio_pending: AtomicBool::new(false),
             screen_audio_pending_stop: Mutex::new(None),
@@ -1016,44 +1096,27 @@ impl Rtc {
         Ok(())
     }
     pub fn capture_request(&self) -> (CancellationToken, u64) {
-        let mut permit = self.capture_permit.lock().unwrap();
-        if let Some(old) = permit.take() {
-            old.cancel();
-        }
-        let id = self.capture_generation.fetch_add(1, Ordering::AcqRel) + 1;
-        let token = self.cancel.child_token();
-        *permit = Some(token.clone());
-        (token, id)
+        self.requests.request(&self.cancel)
     }
     pub fn set_screen_audio_consent(&self, enabled: bool) {
         self.screen_audio_request.store(enabled, Ordering::Release);
     }
     pub fn cancel_capture(&self) -> u64 {
-        let mut permit = self.capture_permit.lock().unwrap();
-        let old = self.capture_generation.fetch_add(1, Ordering::AcqRel);
-        if let Some(token) = permit.take() {
-            token.cancel();
-        }
-        *self.local.lock().unwrap() = None;
-        old
+        self.requests.cancel(&self.local)
     }
     pub fn capture_requested(&self) -> bool {
-        self.capture_permit
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|token| !token.is_cancelled())
+        self.requests.requested()
     }
     pub async fn start_video(self: &Arc<Self>, settings: VideoSettings) -> Result<(), String> {
         if settings.request_cancel.is_cancelled()
-            || settings.request_id != self.capture_generation.load(Ordering::Acquire)
+            || !self.requests.current(settings.request_id)
         {
             return Err("Capture request was cancelled.".into());
         }
         self.stop_video_before(settings.request_id.saturating_sub(1))
             .await;
         if settings.request_cancel.is_cancelled()
-            || settings.request_id != self.capture_generation.load(Ordering::Acquire)
+            || !self.requests.current(settings.request_id)
         {
             return Err("Capture request was cancelled.".into());
         }
@@ -1072,32 +1135,11 @@ impl Rtc {
             .collect();
         drop(factory);
         let peers = self.room.remote_participants();
-        let mut receivers = Vec::new();
-        for peer in peers.values() {
-            let attributes = peer.attributes();
-            if let Some(value) = attributes.get("orbitchat_video_receive_codecs") {
-                receivers.push(
-                    value
-                        .split(',')
-                        .filter_map(|c| match c {
-                            "h264" => Some(crate::video_policy::Codec::H264),
-                            "h265" => Some(crate::video_policy::Codec::Hevc),
-                            "av1" => Some(crate::video_policy::Codec::Av1),
-                            _ => None,
-                        })
-                        .collect(),
-                );
-            } else if settings.codec == crate::video_policy::Codec::H264
-                && send.contains(&settings.codec)
-            {
-                // Legacy peer: ordinary H.264 SDP negotiation is retained. This
-                // is not used as proof for an advanced-codec fallback.
-                receivers.push(vec![crate::video_policy::Codec::H264]);
-            } else {
-                return Err("Receiver has not advertised codec capabilities. Update the receiver/server, or select H.264 explicitly.".into());
-            }
-        }
-        let (codec, fallback) = crate::video_policy::choose(settings.codec, &send, &receivers)?;
+        let (codec, fallback) = negotiate_video_codec(
+            settings.codec,
+            &send,
+            peers.values().map(|peer| peer.attributes()),
+        )?;
         #[cfg(feature = "synthetic-media-tests")]
         let synthetic = settings.synthetic;
         #[cfg(not(feature = "synthetic-media-tests"))]
@@ -1353,7 +1395,7 @@ impl Rtc {
         } else { None };
         let request_id = settings.request_id;
         let mut capture = self.capture.lock().await;
-        if stop.is_cancelled() || self.capture_generation.load(Ordering::Acquire) != request_id {
+        if stop.is_cancelled() || !self.requests.current(request_id) {
             drop(capture);
             stop.cancel();
             if let Some(audio) = &audio { audio.stop.cancel(); let _ = self.room.local_participant().unpublish_track(&audio.sid).await; }
@@ -1408,7 +1450,7 @@ impl Rtc {
                         };
                         if current != Some(original) {
                             if let Some(rtc) = weak.upgrade() {
-                                if rtc.capture_generation.load(Ordering::Acquire) == request_id {
+                                if rtc.requests.current(request_id) {
                                     *rtc.error.lock().unwrap() = "Display geometry changed or source disconnected. Sharing stopped; refresh sources and start again.".into();
                                 }
                             }
@@ -1527,7 +1569,7 @@ impl Rtc {
                 };
                 if read.is_err() {
                     if let Some(rtc) = weak.upgrade() {
-                        if rtc.capture_generation.load(Ordering::Acquire) == request_id {
+                        if rtc.requests.current(request_id) {
                             *rtc.error.lock().unwrap() =
                                 "Capture stopped. Check permissions and selected device.".into();
                         }
@@ -1537,7 +1579,7 @@ impl Rtc {
                 }
                 let Some(rtc) = weak.upgrade() else { break };
                 if stop.is_cancelled()
-                    || rtc.capture_generation.load(Ordering::Acquire) != request_id
+                    || !rtc.requests.current(request_id)
                 {
                     break;
                 }
@@ -1768,6 +1810,10 @@ impl Rtc {
         *self.mic.lock().unwrap() = None;
     }
 }
+#[cfg(test)]
+#[path = "../tests/support/rtc_state.rs"]
+mod state_tests;
+
 #[cfg(test)]
 mod review_error_tests{
     use super::*;

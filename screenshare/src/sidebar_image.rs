@@ -118,6 +118,22 @@ fn save(path: &Path, preferences: &Preferences) -> Result<(), String> {
     Ok(())
 }
 pub fn setup(app: &AppWindow, path: PathBuf) -> Timer {
+    setup_with_picker(app, path, || {
+        rfd::FileDialog::new()
+            .set_title("Choose sidebar image")
+            .add_filter(
+                "Images",
+                &["png", "jpg", "jpeg", "webp", "bmp", "gif", "svg"],
+            )
+            .pick_file()
+    })
+}
+
+fn setup_with_picker(
+    app: &AppWindow,
+    path: PathBuf,
+    mut pick_file: impl FnMut() -> Option<PathBuf> + Send + 'static,
+) -> Timer {
     enum Work {
         Choose(u64),
         Save(Preferences),
@@ -147,13 +163,7 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Timer {
                     let _ = results.send(Event::Saved(save(&path, &prefs)));
                 }
                 Work::Choose(revision) => {
-                    let result = rfd::FileDialog::new()
-                        .set_title("Choose sidebar image")
-                        .add_filter(
-                            "Images",
-                            &["png", "jpg", "jpeg", "webp", "bmp", "gif", "svg"],
-                        )
-                        .pick_file()
+                    let result = pick_file()
                         .map(|file| decode(&file).map(|pixels| (file, pixels)))
                         .transpose();
                     let _ = results.send(Event::Chosen(revision, result));
@@ -273,6 +283,10 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Timer {
     });
     timer
 }
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/sidebar_image_callbacks.rs"]
+mod callback_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -226,18 +226,15 @@ impl Drop for Running {
         let _ = self.child.start_kill();
     }
 }
-async fn launch(
+fn encoder_command(
     name: &str,
     codec: Codec,
     width: u32,
     height: u32,
     fps: u64,
     bitrate: u64,
-    first: &[u8],
-    cancel: &CancellationToken,
     device: Option<&str>,
-) -> Option<(Running, Vec<u8>)> {
-    let hevc = codec == Codec::Hevc;
+) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::from(crate::process::command("ffmpeg"));
     cmd.args([
         "-nostdin",
@@ -333,6 +330,31 @@ async fn launch(
     .stdout(Stdio::piped())
     .stderr(Stdio::null())
     .kill_on_drop(true);
+    cmd
+}
+
+async fn launch(
+    name: &str,
+    codec: Codec,
+    width: u32,
+    height: u32,
+    fps: u64,
+    bitrate: u64,
+    first: &[u8],
+    cancel: &CancellationToken,
+    device: Option<&str>,
+) -> Option<(Running, Vec<u8>)> {
+    let cmd = encoder_command(name, codec, width, height, fps, bitrate, device);
+    start_stream(cmd, codec, first, cancel).await
+}
+
+async fn start_stream(
+    mut cmd: tokio::process::Command,
+    codec: Codec,
+    first: &[u8],
+    cancel: &CancellationToken,
+) -> Option<(Running, Vec<u8>)> {
+    let hevc = codec == Codec::Hevc;
     let mut child = cmd.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
@@ -608,6 +630,10 @@ impl Encoder {
         None
     }
 }
+#[cfg(test)]
+#[path = "../tests/support/encoder_protocol.rs"]
+mod protocol_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

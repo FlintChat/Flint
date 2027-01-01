@@ -273,130 +273,218 @@ fn outputs(value: &Value) -> Vec<Device> {
     }).collect()
 }
 
-fn refresh(app: &AppWindow, state: Arc<Mutex<State>>) {
-    if app.get_devices_loading() {
-        return;
+// Keep OS enumeration in the worker. Converting the results must not query
+// the host again: a device may disappear before the UI receives the list.
+struct Discovered {
+    cameras: Vec<Device>,
+    monitors: Vec<screenshare::capture_sources::Source>,
+    windows: Vec<(String, String)>,
+    microphones: Vec<screenshare::audio_devices::InputDevice>,
+    #[cfg(target_os = "linux")]
+    default_source: Option<String>,
+    #[cfg(target_os = "linux")]
+    sinks: Vec<Device>,
+    #[cfg(target_os = "linux")]
+    default_sink: String,
+}
+
+fn discover() -> Discovered {
+    Discovered {
+        cameras: discover_cameras(),
+        monitors: screenshare::capture_sources::monitors(),
+        windows: screenshare::capture_sources::windows(),
+        microphones: screenshare::audio_devices::inputs(),
+        #[cfg(target_os = "linux")]
+        default_source: screenshare::audio_devices::default_source().ok(),
+        #[cfg(target_os = "linux")]
+        sinks: command_json("pactl", &["-f", "json", "list", "sinks"])
+            .map(|v| outputs(&v))
+            .unwrap_or_default(),
+        #[cfg(target_os = "linux")]
+        default_sink: command("pactl", &["get-default-sink"]).unwrap_or_default(),
     }
-    app.set_devices_loading(true);
-    let weak = app.as_weak();
-    std::thread::spawn(move || {
-        let cameras = discover_cameras();
-        let sources = screenshare::capture_sources::monitors();
-        let default_monitor = screenshare::capture_sources::default_monitor(&sources)
-            .map(|s| s.id.clone()).unwrap_or_default();
-        let mut monitors = sources
+}
+
+impl Discovered {
+    fn into_snapshot(self) -> DeviceSnapshot {
+        let default_monitor = screenshare::capture_sources::default_monitor(&self.monitors)
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        let monitors = self
+            .monitors
             .into_iter()
             .map(|s| Device {
                 id: s.id,
                 label: s.name,
             })
-            .collect::<Vec<_>>();
-        monitors.extend(
-            screenshare::capture_sources::windows()
-                .into_iter()
-                .map(|(id, label)| Device { id, label }),
-        );
-        let microphones = screenshare::audio_devices::inputs()
+            .chain(
+                self.windows
+                    .into_iter()
+                    .map(|(id, label)| Device { id, label }),
+            )
+            .collect();
+        let microphones = self
+            .microphones
             .into_iter()
-            .map(|device| Device {
-                id: device.id,
-                label: device.name,
+            .map(|d| Device {
+                id: d.id,
+                label: d.name,
             })
             .collect::<Vec<_>>();
-        #[cfg(target_os = "linux")]
-        let default_label = {
-            let mut label = String::from("System default microphone");
-            if let Ok(id) = screenshare::audio_devices::default_source() {
-                if let Some(device) = microphones.iter().find(|d| d.id == id) {
-                    label.push_str(" · ");
-                    label.push_str(&device.label);
-                }
-            }
-            label
-        };
-        #[cfg(not(target_os = "linux"))]
         let default_label = String::from("System default microphone");
         #[cfg(target_os = "linux")]
-        let (sinks, output_label) = {
-            let sinks = command_json("pactl", &["-f", "json", "list", "sinks"])
-                .map(|v| outputs(&v)).unwrap_or_default();
-            let default = command("pactl", &["get-default-sink"]).unwrap_or_default();
-            let label = sinks.iter().find(|d| d.id == default.trim())
-                .map(|d| format!("System default · {}", d.label))
-                .unwrap_or_else(|| "System default".into());
-            (sinks, label)
-        };
-        let monitor_count = monitors.len();
-        let microphone_count = microphones.len();
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(app) = weak.upgrade() else { return };
-            let mut state = state.lock().unwrap();
+        let default_label = microphones
+            .iter()
+            .find(|d| Some(&d.id) == self.default_source.as_ref())
+            .map(|d| format!("{default_label} · {}", d.label))
+            .unwrap_or(default_label);
+        #[cfg(target_os = "linux")]
+        let output_label = self
+            .sinks
+            .iter()
+            .find(|d| d.id == self.default_sink.trim())
+            .map(|d| format!("System default · {}", d.label))
+            .unwrap_or_else(|| "System default".into());
+        DeviceSnapshot {
+            monitors,
+            default_monitor,
+            microphones,
+            default_label,
+            cameras: self.cameras,
             #[cfg(target_os = "linux")]
-            {
-                let (outputs, index) = with_defaults(sinks, &state.preferences.output, &output_label);
-                app.set_audio_outputs(model(&outputs));
-                app.set_output_index(index);
-                state.outputs = outputs;
-            }
-            let (cameras, camera_index) =
-                with_defaults(cameras, &state.preferences.camera, "System default camera");
-            app.set_cameras(model(&cameras));
-            app.set_camera_ids(ModelRc::new(VecModel::from(
-                cameras
-                    .iter()
-                    .map(|d| SharedString::from(d.id.as_str()))
-                    .collect::<Vec<_>>(),
-            )));
-            app.set_camera_index(camera_index);
-            state.cameras = cameras;
-            // Older preferences stored the connector name without the monitor: prefix.
-            // Match it against currently connected outputs before marking it unavailable.
-            if !state.preferences.monitor.is_empty()
-                && !state.preferences.monitor.starts_with("monitor:")
-            {
-                let prefixed = format!("monitor:{}", state.preferences.monitor);
-                if monitors.iter().any(|device| device.id == prefixed) {
-                    state.preferences.monitor = prefixed;
-                }
-            }
-            let (monitors, monitor_index) =
-                monitor_choices(monitors, &state.preferences.monitor, &default_monitor);
-            let (microphones, microphone_index) = with_defaults(
-                microphones,
-                &state.preferences.microphone,
-                &default_label,
-            );
-            app.set_monitors(model(&monitors));
-            app.set_microphones(model(&microphones));
-            app.set_monitor_ids(ModelRc::new(VecModel::from(
-                monitors
-                    .iter()
-                    .map(|device| SharedString::from(device.id.as_str()))
-                    .collect::<Vec<_>>(),
-            )));
-            app.set_microphone_ids(ModelRc::new(VecModel::from(
-                microphones
-                    .iter()
-                    .map(|device| SharedString::from(device.id.as_str()))
-                    .collect::<Vec<_>>(),
-            )));
-            app.set_monitor_index(monitor_index);
-            app.set_microphone_index(microphone_index);
-            app.set_microphone_preferred_id(state.preferences.microphone.clone().into());
-            state.monitors = monitors;
-            state.microphones = microphones;
-            app.set_devices_loading(false);
-            let message = if cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                if monitor_count == 0 { "No active monitors found. Refresh sources after connecting a display." } else { "Choose a monitor or All monitors; sharing starts directly." }
-            } else { match (monitor_count, microphone_count) {
-                (0, 0) => "No devices found. Check your desktop and audio services, then refresh.",
-                (0, _) => "No monitors found. Refresh after connecting a display.",
-                (_, 0) => "No microphones found. Connect one and check system audio permissions.",
-                _ => "",
-            }};
-            app.set_device_status(message.into());
+            sinks: self.sinks,
+            #[cfg(target_os = "linux")]
+            output_label,
+        }
+    }
+}
+
+fn bind_refresh(
+    app: &AppWindow,
+    state: Arc<Mutex<State>>,
+    discover: impl Fn() -> Discovered + Clone + Send + 'static,
+    post: impl Fn(Box<dyn FnOnce() + Send>) -> Result<(), slint::EventLoopError>
+        + Clone
+        + Send
+        + 'static,
+) {
+    let weak = app.as_weak();
+    app.on_refresh_devices(move || {
+        let Some(app) = weak.upgrade() else { return };
+        if app.get_devices_loading() {
+            return;
+        }
+        app.set_devices_loading(true);
+        let weak = app.as_weak();
+        let state = state.clone();
+        let discover = discover.clone();
+        let post = post.clone();
+        std::thread::spawn(move || {
+            let snapshot = discover().into_snapshot();
+            let _ = post(Box::new(move || {
+                let Some(app) = weak.upgrade() else { return };
+                let wayland =
+                    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
+                apply_snapshot(&app, &mut state.lock().unwrap(), snapshot, wayland);
+            }));
         });
     });
+    app.invoke_refresh_devices();
+}
+
+struct DeviceSnapshot {
+    monitors: Vec<Device>,
+    default_monitor: String,
+    microphones: Vec<Device>,
+    default_label: String,
+    cameras: Vec<Device>,
+    #[cfg(target_os = "linux")]
+    sinks: Vec<Device>,
+    #[cfg(target_os = "linux")]
+    output_label: String,
+}
+
+fn apply_snapshot(app: &AppWindow, state: &mut State, snapshot: DeviceSnapshot, wayland: bool) {
+    let monitor_count = snapshot.monitors.len();
+    let microphone_count = snapshot.microphones.len();
+    #[cfg(target_os = "linux")]
+    {
+        let (outputs, index) = with_defaults(
+            snapshot.sinks,
+            &state.preferences.output,
+            &snapshot.output_label,
+        );
+        app.set_audio_outputs(model(&outputs));
+        app.set_output_index(index);
+        state.outputs = outputs;
+    }
+    let (cameras, camera_index) = with_defaults(
+        snapshot.cameras,
+        &state.preferences.camera,
+        "System default camera",
+    );
+    app.set_cameras(model(&cameras));
+    app.set_camera_ids(ModelRc::new(VecModel::from(
+        cameras
+            .iter()
+            .map(|d| SharedString::from(d.id.as_str()))
+            .collect::<Vec<_>>(),
+    )));
+    app.set_camera_index(camera_index);
+    state.cameras = cameras;
+    // Older preferences stored the connector name without the monitor: prefix.
+    // Match it against currently connected outputs before marking it unavailable.
+    if !state.preferences.monitor.is_empty() && !state.preferences.monitor.starts_with("monitor:") {
+        let prefixed = format!("monitor:{}", state.preferences.monitor);
+        if snapshot.monitors.iter().any(|device| device.id == prefixed) {
+            state.preferences.monitor = prefixed;
+        }
+    }
+    let (monitors, monitor_index) = monitor_choices(
+        snapshot.monitors,
+        &state.preferences.monitor,
+        &snapshot.default_monitor,
+    );
+    let (microphones, microphone_index) = with_defaults(
+        snapshot.microphones,
+        &state.preferences.microphone,
+        &snapshot.default_label,
+    );
+    app.set_monitors(model(&monitors));
+    app.set_microphones(model(&microphones));
+    app.set_monitor_ids(ModelRc::new(VecModel::from(
+        monitors
+            .iter()
+            .map(|device| SharedString::from(device.id.as_str()))
+            .collect::<Vec<_>>(),
+    )));
+    app.set_microphone_ids(ModelRc::new(VecModel::from(
+        microphones
+            .iter()
+            .map(|device| SharedString::from(device.id.as_str()))
+            .collect::<Vec<_>>(),
+    )));
+    app.set_monitor_index(monitor_index);
+    app.set_microphone_index(microphone_index);
+    app.set_microphone_preferred_id(state.preferences.microphone.clone().into());
+    state.monitors = monitors;
+    state.microphones = microphones;
+    app.set_devices_loading(false);
+    let message = if wayland {
+        if monitor_count == 0 {
+            "No active monitors found. Refresh sources after connecting a display."
+        } else {
+            "Choose a monitor or All monitors; sharing starts directly."
+        }
+    } else {
+        match (monitor_count, microphone_count) {
+            (0, 0) => "No devices found. Check your desktop and audio services, then refresh.",
+            (0, _) => "No monitors found. Refresh after connecting a display.",
+            (_, 0) => "No microphones found. Connect one and check system audio permissions.",
+            _ => "",
+        }
+    };
+    app.set_device_status(message.into());
 }
 
 pub fn setup(app: &AppWindow) {
@@ -460,9 +548,14 @@ pub fn setup(app: &AppWindow) {
             });
         });
     }
+    bind_selection(app, &state, &path);
+    bind_refresh(app, state, discover, slint::invoke_from_event_loop);
+}
+
+fn bind_selection(app: &AppWindow, state: &Arc<Mutex<State>>, path: &Path) {
     for microphone in [false, true] {
         let state = state.clone();
-        let path = path.clone();
+        let path = path.to_owned();
         let weak = app.as_weak();
         let callback = move |index: i32| {
             let Some(app) = weak.upgrade() else { return };
@@ -497,10 +590,8 @@ pub fn setup(app: &AppWindow) {
             app.on_monitor_selected(callback);
         }
     }
-    let weak = app.as_weak();
-    let refresh_state = state.clone();
     let camera_state = state.clone();
-    let camera_path = path.clone();
+    let camera_path = path.to_owned();
     let camera_app = app.as_weak();
     app.on_camera_selected(move |index| {
         let Some(app) = camera_app.upgrade() else {
@@ -522,12 +613,6 @@ pub fn setup(app: &AppWindow) {
             .into(),
         );
     });
-    app.on_refresh_devices(move || {
-        if let Some(app) = weak.upgrade() {
-            refresh(&app, refresh_state.clone());
-        }
-    });
-    refresh(app, state);
 }
 
 #[cfg(test)]
@@ -586,3 +671,7 @@ mod tests {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/devices_controller.rs"]
+mod controller_tests;

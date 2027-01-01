@@ -207,6 +207,10 @@ pub fn setup(app: &AppWindow, path: PathBuf) {
             }
         });
 }
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/theme_maker_callbacks.rs"]
+mod callback_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,3 +1,8 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -28,6 +33,56 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         self.assertIn("backend=true", scope)
         self.assertIn("android=true", scope)
         self.assertIn("screenshare=true", scope)
+
+    def test_producer_matrix_executes_workflow_scope(self):
+        workflow = Path(".github/workflows/sonarqube.yml").read_text(encoding="utf-8")
+        step = workflow.split("id: coverage-scope", 1)[1].split("run: |", 1)[1].split("\n      - name:", 1)[0]
+        all_reports = {"backend", "android", "screenshare"}
+        cases = [
+            ("pull_request", ["screenshare/android/kotlin/app/src/main/Chat.kt"], {"android", "screenshare"}),
+            ("pull_request", ["screenshare/android/src/lib.rs"], {"screenshare"}),
+            ("pull_request", ["screenshare/ui/app.slint"], {"screenshare"}),
+            ("pull_request", ["gradle/wrapper/gradle-wrapper.properties"], {"android"}),
+            ("pull_request", ["screenshare/update-helper/src/main.rs"], {"screenshare"}),
+            ("pull_request", ["contracts/openapi.yaml"], {"backend"}),
+            ("pull_request", ["server/src/api.py", "screenshare/src/chat.rs"], {"backend", "screenshare"}),
+            ("pull_request", ["screenshare/src/chat.rs"], {"screenshare"}),
+            ("pull_request", ["server/src/api.py"], {"backend"}),
+            ("pull_request", ["screenshare/tests/native_file_drop.cpp"], {"screenshare"}),
+            ("pull_request", ["infra/network/inventory.py"], {"backend"}),
+            ("pull_request", ["deploy/flint-publisher/native-publish.py"], set()),
+            ("pull_request", ["server/src/api.py", "screenshare/android/kotlin/app/build.gradle.kts"], all_reports),
+            ("push", [], all_reports),
+            ("workflow_dispatch", [], all_reports),
+        ]
+        for event, files, expected in cases:
+            with self.subTest(event=event, files=files), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp, "outputs")
+                env = dict(os.environ, GITHUB_EVENT_NAME=event, BASE_SHA="base", ANALYSIS_SHA="head",
+                           GITHUB_OUTPUT=out.as_posix(), FILES="\n".join(files))
+                # Stub only the diff input. Execute the actual selection and output logic.
+                script = 'git() { test "$*" = "diff --name-only base...head" && echo "$FILES"; }\n'
+                subprocess.run([shutil.which("bash"), "-c", script + textwrap.dedent(step)], env=env, check=True)
+                values = dict(line.split("=") for line in out.read_text().splitlines())
+                self.assertEqual(values, {f"{k}_required": str(k in expected).lower() for k in all_reports})
+
+    def test_main_android_job_produces_jacoco_even_without_kotlin_diff(self):
+        workflow = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
+        step = workflow.split("id: paths", 1)[1].split("run: |", 1)[1].split("\n  arm64:", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "outputs")
+            env = dict(os.environ, GITHUB_REF="refs/heads/main", EVENT_NAME="push", GITHUB_OUTPUT=out.as_posix())
+            subprocess.run([shutil.which("bash"), "-c", textwrap.dedent(step)], env=env, check=True)
+            self.assertIn("jvm=true", out.read_text().splitlines())
+
+    def test_backend_checks_out_the_same_revision_as_the_scanner(self):
+        workflow = Path(".github/workflows/backend.yml").read_text(encoding="utf-8")
+        checkout = workflow.split("uses: actions/checkout@", 1)[1].split("      - name:", 1)[0]
+        self.assertIn('revision="$(git rev-parse HEAD)"', workflow)
+        labels = [line.split("--label ")[1].split()[0] for line in workflow.splitlines()
+                  if "org.opencontainers.image.revision=" in line]
+        self.assertEqual(labels, ['"org.opencontainers.image.revision=${revision}"'] * 4)
+        self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", checkout)
 
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
         for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):

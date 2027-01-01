@@ -163,6 +163,12 @@ class CoverageProducerTriggerTests(unittest.TestCase):
             home = Path(root)
             jar = home / ".m2/repository/org/robolectric/android-all-instrumented/fixture/android.jar"
             jar.parent.mkdir(parents=True)
+            def check_cache():
+                return subprocess.run([shutil.which("bash"), "-c", script],
+                                      env=dict(os.environ, HOME=home.as_posix()),
+                                      capture_output=True, timeout=10).returncode
+
+            self.assertNotEqual(check_cache(), 0, "an empty SDK cache is not usable")
             data = b"fixture"
             digest = hashlib.sha512(data).hexdigest()
             for payload, checksum, expected in ((data, digest, True), (b"partial", digest, False),
@@ -174,10 +180,7 @@ class CoverageProducerTriggerTests(unittest.TestCase):
                         sidecar.write_text(checksum)
                     else:
                         sidecar.unlink(missing_ok=True)
-                    process = subprocess.run([shutil.which("bash"), "-c", script],
-                                             env=dict(os.environ, HOME=home.as_posix()),
-                                             capture_output=True, timeout=10)
-                    self.assertEqual(process.returncode == 0, expected)
+                    self.assertEqual(check_cache() == 0, expected)
 
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
         for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):

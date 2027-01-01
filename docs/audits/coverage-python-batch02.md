@@ -14,6 +14,12 @@ The final invocation ran 7 trigger, 21 release, 15 Sonar helper/scope and
 8 resolver cases. It did not run the Linux publisher. These local counters
 are independent of any post-merge measurement of overall project coverage.
 
+After review, the same exact-SHA fixture now runs in both orders. A focused
+`python -m unittest scripts.tests.test_resolve_sonar_coverage` passed all eight
+cases. Temporarily substituting the first matching run and then the first
+matching artifact in memory caused an assertion failure in each probe.
+The normal resolver was never edited.
+
 ## Summary
 
 Add 15 offline regression tests to the existing suites. Exercise the release verifier with disposable local Git history, exact PR identity, failed and incomplete checks, and invalid CLI calls. Verify rerun artifact handling, prevent accidental in-place overwrites and check Java/Kotlin source binding across two distinct JaCoCo variants. No workflow, analyzer or production changes.

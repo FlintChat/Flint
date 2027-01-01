@@ -106,6 +106,59 @@ fn rgba_frame(buffer: &I420Buffer, width: u32, height: u32) -> Frame {
     Frame { width, height, rgba }
 }
 
+/// Per-track diagnostics and delivery to the single pending display slot.
+#[derive(Default)]
+struct ReceivedVideo {
+    reported_frame: bool,
+    reported_rejection: bool,
+}
+
+impl ReceivedVideo {
+    fn publish(
+        &mut self,
+        frame: libwebrtc::video_frame::BoxVideoFrame,
+        connection: u64,
+        stop: &CancellationToken,
+        slot: &Mutex<Option<Frame>>,
+        received: &AtomicU64,
+    ) -> bool {
+        let w = frame.buffer.width();
+        let h = frame.buffer.height();
+        let accepted = supported_video_frame_size(w, h);
+        let (reported, event) = if accepted {
+            (&mut self.reported_frame, "media_video_first_frame")
+        } else {
+            (&mut self.reported_rejection, "media_video_frame_rejected")
+        };
+        if !*reported {
+            record(
+                event,
+                &[
+                    ("connection", Diagnostic::Count(connection)),
+                    ("width", Diagnostic::Count(w.into())),
+                    ("height", Diagnostic::Count(h.into())),
+                ],
+            );
+            *reported = true;
+        }
+        if !accepted {
+            return true;
+        }
+        let decoded = match frame.buffer.as_i420() {
+            Some(buffer) => rgba_frame(buffer, w, h),
+            None => rgba_frame(&frame.buffer.to_i420(), w, h),
+        };
+        let mut remote = slot.lock().unwrap();
+        // Replacement may have cancelled this track during pixel conversion.
+        if stop.is_cancelled() {
+            return false;
+        }
+        *remote = Some(decoded);
+        received.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+}
+
 #[derive(Clone)]
 pub struct VideoSettings {
     #[cfg(feature = "synthetic-media-tests")]
@@ -275,6 +328,37 @@ fn negotiate_video_codec(
         }
     }
     crate::video_policy::choose(requested, send, &receivers)
+}
+
+// A disconnect terminates the event stream. A reconnect keeps the same room.
+fn handle_connection_event(
+    event: &RoomEvent,
+    connection: u64,
+    connected: &AtomicBool,
+    error: &Mutex<String>,
+) -> bool {
+    let (diagnostic, online, status, keep_listening) = match event {
+        RoomEvent::Reconnecting => (
+            "media_reconnecting",
+            false,
+            "Reconnecting the media connection.",
+            true,
+        ),
+        RoomEvent::Reconnected => ("media_reconnected", true, "", true),
+        RoomEvent::Disconnected { .. } => (
+            "media_disconnected",
+            false,
+            "The media connection closed.",
+            false,
+        ),
+        _ => return true,
+    };
+    record(diagnostic, &[("connection", Diagnostic::Count(connection))]);
+    connected.store(online, Ordering::Release);
+    let mut message = error.lock().unwrap();
+    message.clear();
+    message.push_str(status);
+    keep_listening
 }
 
 async fn next_room_event(
@@ -693,8 +777,7 @@ impl Rtc {
                             // One queued frame: keep the freshest decoded screen, never build latency.
                             let mut stream = NativeVideoStream::with_options(track.rtc_track(),
                                 libwebrtc::video_stream::native::NativeVideoStreamOptions { queue_size_frames: Some(1) });
-                            let mut reported_frame = false;
-                            let mut reported_rejection = false;
+                            let mut frames = ReceivedVideo::default();
                             loop {
                                 // The native queue holds the newest decoded frame. While the UI
                                 // still owns a pending image, don't expand another frame to RGBA.
@@ -707,29 +790,9 @@ impl Rtc {
                                 drop(rtc);
                                 let frame = tokio::select! { _=stop.cancelled()=>break,frame=stream.next()=>match frame {Some(frame)=>frame,None=>break} };
                                 let Some(rtc) = weak.upgrade() else { break };
-                                let w = frame.buffer.width();
-                                let h = frame.buffer.height();
-                                if !supported_video_frame_size(w, h) {
-                                    if !reported_rejection {
-                                        record("media_video_frame_rejected", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
-                                        reported_rejection = true;
-                                    }
-                                    continue;
-                                }
-                                if !reported_frame {
-                                    record("media_video_first_frame", &[("connection", Diagnostic::Count(rtc.connection)), ("width", Diagnostic::Count(w.into())), ("height", Diagnostic::Count(h.into()))]);
-                                    reported_frame = true;
-                                }
-                                let frame = match frame.buffer.as_i420() {
-                                    Some(buffer) => rgba_frame(buffer, w, h),
-                                    None => rgba_frame(&frame.buffer.to_i420(), w, h),
-                                };
-                                let mut remote = rtc.remote.lock().unwrap();
-                                if stop.is_cancelled() {
+                                if !frames.publish(frame, rtc.connection, &stop, &rtc.remote, &rtc.frames_received) {
                                     break;
                                 }
-                                *remote = Some(frame);
-                                rtc.frames_received.fetch_add(1, Ordering::Relaxed);
                             }
                             stop.cancel();
                             stream.close();
@@ -748,32 +811,11 @@ impl Rtc {
                         );
                         *rtc.error.lock().unwrap()="Video subscription failed. The receiver may not support the published codec. Ask the sender to select H.264.".into();
                     }
-                    RoomEvent::Reconnecting => {
-                        record(
-                            "media_reconnecting",
-                            &[("connection", Diagnostic::Count(rtc.connection))],
-                        );
-                        rtc.connected.store(false, Ordering::Release);
-                        *rtc.error.lock().unwrap() = "Reconnecting the media connection.".into();
+                    event => {
+                        if !handle_connection_event(&event, rtc.connection, &rtc.connected, &rtc.error) {
+                            break;
+                        }
                     }
-                    RoomEvent::Reconnected => {
-                        record(
-                            "media_reconnected",
-                            &[("connection", Diagnostic::Count(rtc.connection))],
-                        );
-                        rtc.connected.store(true, Ordering::Release);
-                        rtc.error.lock().unwrap().clear();
-                    }
-                    RoomEvent::Disconnected { .. } => {
-                        record(
-                            "media_disconnected",
-                            &[("connection", Diagnostic::Count(rtc.connection))],
-                        );
-                        rtc.connected.store(false, Ordering::Release);
-                        *rtc.error.lock().unwrap() = "The media connection closed.".into();
-                        break;
-                    }
-                    _ => {}
                 }
             }
             if let Some(rtc) = weak.upgrade() {
@@ -1813,6 +1855,10 @@ impl Rtc {
 #[cfg(test)]
 #[path = "../tests/support/rtc_state.rs"]
 mod state_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/rtc_receive.rs"]
+mod receive_tests;
 
 #[cfg(test)]
 mod review_error_tests{

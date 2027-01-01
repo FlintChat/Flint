@@ -40,7 +40,7 @@ verify a physical Android device.
 
 ## Summary
 
-Retain each EGL worker context before initializing its surface so close can release it even when makeCurrent fails. Add 51 JVM tests covering frame ownership, callback pressure, app lifecycle, permission results, media, PNG decoding and OrbitApi failures on loopback. Keep the platform defaults, constructor overloads and existing coverage scope.
+Retain the EGL worker context before initializing the surface. If initialization fails, normal shutdown can now release the context. Add 51 JVM cases for lifecycle and permission handling, local HTTP transfers, video dispatch, inline playback, image decoding and failure recovery. Preserve platform factory defaults. No workflow changes.
 
 ## Test Evidence
 
@@ -53,7 +53,7 @@ Retain each EGL worker context before initializing its surface so close can rele
       "kind": "automated",
       "area": "client",
       "command": ".\\gradlew.bat --no-daemon --max-workers=2 :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest :compose:app:jacocoDebugUnitTestReport :compose:app:jacocoReleaseUnitTestReport",
-      "environment": "Windows, JDK 17 toolchain and Robolectric API 35, 542 passed per variant with no skips",
+      "environment": "Windows, JDK 17 toolchain and Robolectric API 35. All 542 passed per variant.",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/android/kotlin/app/build/reports/jacoco/{jacocoDebugUnitTestReport,jacocoReleaseUnitTestReport}/"

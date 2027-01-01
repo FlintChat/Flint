@@ -758,3 +758,7 @@ mod tests {
         assert!(!recover_before_startup(&[]).unwrap());
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/updates_controller.rs"]
+mod controller_tests;

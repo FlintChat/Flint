@@ -103,6 +103,7 @@ fn automatic_checks_wait_for_paint_respect_pending_work_and_stop_on_drop() {
         cmd.env_clear()
             // The Linux Qt style initializes before the software window.
             .env("QT_QPA_PLATFORM", "offscreen")
+            .env("DISABLE_TELEMETRY", "1")
             .env(key, temp.path())
             .env("HOME", temp.path())
             .env("LOCALAPPDATA", temp.path())
@@ -157,6 +158,7 @@ fn automatic_checks_wait_for_paint_respect_pending_work_and_stop_on_drop() {
         std::env::var_os("XDG_DATA_HOME").as_deref(),
         Some(root.as_os_str())
     );
+    assert_eq!(std::env::var("DISABLE_TELEMETRY").as_deref(), Ok("1"));
     let checker = NativeChecker::new().unwrap();
     let profile = checker.store.parent().unwrap();
     assert!(profile.is_dir());

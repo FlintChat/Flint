@@ -38,6 +38,15 @@ A separate independent PNG fixture exercised the actual scaling, center crop,
 WebP rejection and corrupt-file fallback with native graphics. This does not
 verify a physical Android device.
 
+## Review follow-up
+
+After the initial [Android CI run](https://github.com/FlintChat/Flint/actions/runs/53129197816)
+passed on d559acad, review identified that the denial test should also observe
+the recording call itself. The test now explicitly verifies zero recordVoice
+calls. All 17 conversation-media tests passed per variant with the assertion.
+The earlier hosted artifact 18396734270 had 5996/7049 debug and 5995/7027
+release lines. Its coverage is not attributed to the follow-up revision.
+
 ## Summary
 
 Retain the EGL worker context before initializing the surface. If initialization fails, normal shutdown can now release the context. Add 51 JVM cases for lifecycle and permission handling, local HTTP transfers, video dispatch, inline playback, image decoding and failure recovery. Preserve platform factory defaults. No workflow changes.
@@ -57,6 +66,16 @@ Retain the EGL worker context before initializing the surface. If initialization
       "result": "PASS",
       "source": "self-reported",
       "artifact": "screenshare/android/kotlin/app/build/reports/jacoco/{jacocoDebugUnitTestReport,jacocoReleaseUnitTestReport}/"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": ".\\gradlew.bat --no-daemon --max-workers=2 :compose:app:testDebugUnitTest --tests dev.flint.ConversationMediaTest :compose:app:testReleaseUnitTest --tests dev.flint.ConversationMediaTest",
+      "environment": "Windows, Robolectric API 35, after the review assertion",
+      "source": "self-reported",
+      "result": "PASS",
+      "artifact": "17 tests per variant, E:/Temp/flint-456-review.log"
     },
     {
       "platform": "Windows",

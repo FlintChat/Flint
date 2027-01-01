@@ -269,6 +269,12 @@ class ConversationMediaTest {
         button("Record voice message").performClick()
         ui.waitForIdle()
         verify(model).microphonePermissionDenied()
+        runBlocking {
+            verify(model, never()).recordVoice(
+                any<kotlinx.coroutines.Deferred<Boolean>>() ?: kotlinx.coroutines.CompletableDeferred(false),
+                any<() -> Unit>() ?: {}
+            )
+        }
         button("Record voice message").assertIsEnabled()
         button("Stop recording").assertDoesNotExist()
         verify(model, never()).send()

@@ -6,6 +6,8 @@ Run four existing Linux audio cases using fresh PulseAudio daemons and private s
 
 In response to review, CI reports bounded Rust locations and compiler codes instead of echoing arbitrary native logs. The new exit-101 regression failed before that change and now passes.
 
+[Linux on fa91c595](https://github.com/FlintChat/Flint/actions/runs/53170306314/job/164650682908) passed the initial gain case and all four exact PulseAudio tests in separate private sessions. Compared with e268983e, screen_audio_linux.rs increased from 47/247 to 230/247 lines and audio_playback.rs increased from 155/274 to 251/274. Follow-up review added a nonzero pre-gain assertion even at mute, verified on Windows. The subsequent head requires its own CI result.
+
 ## Test Evidence
 
 ```json
@@ -63,6 +65,26 @@ In response to review, CI reports bounded Rust locations and compiler codes inst
       "source": "self-reported",
       "artifact": "https://github.com/FlintChat/Flint/actions/runs/53167711818/job/164642439491",
       "reason": "Independent input peak comparison failed at 35%. Follow-up pairs each frame with its own processed samples."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python3 screenshare/tests/support/run_local_pulse.py --coverage",
+      "environment": "Ubuntu 24.04 at fa91c595, 4/4 private daemon cases passed.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53170306314/job/164650682908"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --features synthetic-media-tests --lib -- microphone::tests::saved_gain_applies_to_the_first_captured_samples --exact --ignored --test-threads=1",
+      "environment": "Windows MSVC after verifying audible synthetic input even when muted.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "E:/Temp/gain-pulse08-audible.log"
     }
   ],
   "limitations": [

@@ -169,8 +169,11 @@ jobs:
             ~/.gradle/caches/jars-*
             ~/.gradle/caches/transforms-*
             ~/.gradle/caches/9.9.4
-          key: android-jvm-v1-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
+          # CodeQL can finish before the JVM tests resolve Robolectric's
+          # native runtime. Only a successful test job may seed this key.
+          key: android-jvm-tests-v2-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
           restore-keys: |
+            android-jvm-tests-v2-${{ runner.os }}-
             android-jvm-v1-${{ runner.os }}-
       - name: Build Compose APKs and test debug and release
         run: ./gradlew --no-daemon :compose:app:assembleDebug :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest

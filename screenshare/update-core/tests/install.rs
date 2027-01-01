@@ -1,4 +1,6 @@
 mod common;
+#[path = "install/recovery.rs"]
+mod recovery;
 use orbitchat_update_core::{
     Error,
     install::{self, FailureNotice, Phase, PortableTransaction},

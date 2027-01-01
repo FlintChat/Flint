@@ -448,6 +448,10 @@ pub fn setup_with_backend(
     Runtime { _timer: timer }
 }
 
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/login_state.rs"]
+mod state_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

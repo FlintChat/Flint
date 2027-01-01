@@ -1,0 +1,202 @@
+//! Opt-in CPU-only LiveKit session. Only FFmpeg testsrc2 frames, never host capture.
+#![cfg(feature = "synthetic-media-tests")]
+
+use screenshare::{
+    rtc::{Rtc, VideoSettings},
+    video_policy::Codec,
+};
+use std::{
+    net::{Ipv4Addr, SocketAddrV4},
+    path::Path,
+    sync::{atomic::Ordering, Arc},
+    time::Duration,
+};
+use tokio::time::{sleep, timeout};
+
+fn settings(sender: &Rtc, width: u32, height: u32) -> VideoSettings {
+    let (request_cancel, request_id) = sender.capture_request();
+    VideoSettings {
+        synthetic: true,
+        device: String::new(),
+        resolution: format!("{width}x{height}"),
+        frame_rate: 20,
+        bitrate_bps: 500_000,
+        codec: Codec::H264,
+        camera: false,
+        capture_audio: false,
+        audio_bitrate_bps: 128_000,
+        request_cancel,
+        request_id,
+    }
+}
+
+// Inspect only children of this test's threads, never unrelated FFmpeg processes.
+fn capture_children() -> Vec<u32> {
+    let mut ids = Vec::new();
+    for task in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
+        let Ok(children) = std::fs::read_to_string(task.path().join("children")) else {
+            continue;
+        };
+        for id in children
+            .split_whitespace()
+            .filter_map(|s| s.parse::<u32>().ok())
+        {
+            if std::fs::read_to_string(format!("/proc/{id}/comm"))
+                .is_ok_and(|s| s.trim() == "ffmpeg")
+            {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+async fn wait_for_stream(
+    sender: &Rtc,
+    receiver: &Rtc,
+    expected: (u32, u32),
+) -> Result<(), &'static str> {
+    let sent = sender.frames_sent.load(Ordering::Relaxed);
+    timeout(Duration::from_secs(20), async {
+        let mut decoded = 0;
+        loop {
+            if let Some(frame) = receiver.take_remote_frame() {
+                // Different sizes disambiguate a new publication from buffered old frames.
+                if (frame.width, frame.height) == expected
+                    && frame
+                        .rgba
+                        .as_bytes()
+                        .chunks_exact(4)
+                        .any(|p| p[3] == 255 && p[0].abs_diff(p[2]) > 80)
+                {
+                    decoded += 1;
+                }
+            }
+            let stats = sender.stats.lock().unwrap().clone();
+            if decoded >= 2
+                && receiver.remote_sharing.load(Ordering::Acquire)
+                && sender.frames_sent.load(Ordering::Relaxed) > sent
+                && stats.frames_encoded > 0
+                && stats.packets_sent.unwrap_or_default() > 0
+                && stats.codec.as_deref() == Some("video/h264")
+                && stats.fallback.is_none()
+            {
+                return;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| "missing fresh H.264 RTP evidence or decoded test pattern")
+}
+
+async fn exercise(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'static str> {
+    let old = settings(sender, 320, 192);
+    sender
+        .start_video(old.clone())
+        .await
+        .map_err(|_| "first publication failed")?;
+    wait_for_stream(sender, receiver, (320, 192)).await?;
+    if capture_children().is_empty() {
+        return Err("no live capture process");
+    }
+
+    let next = settings(sender, 256, 144);
+    if !old.request_cancel.is_cancelled() {
+        return Err("replacement retained old consent");
+    }
+    sender
+        .start_video(next.clone())
+        .await
+        .map_err(|_| "replacement publication failed")?;
+    // Late cleanup and a stale Start must not disturb the current capture.
+    sender.stop_video_before(old.request_id).await;
+    if sender.start_video(old).await.err().as_deref() != Some("Capture request was cancelled.") {
+        return Err("stale capture request was not rejected");
+    }
+    wait_for_stream(sender, receiver, (256, 144)).await?;
+    if next.request_cancel.is_cancelled() || !sender.capture_requested() {
+        return Err("stale stop cancelled the replacement");
+    }
+
+    sender.stop_video().await;
+    if !next.request_cancel.is_cancelled() || sender.capture_requested() {
+        return Err("stop retained capture consent");
+    }
+    timeout(Duration::from_secs(12), async {
+        while receiver.remote_sharing.load(Ordering::Acquire)
+            || receiver.remote.lock().unwrap().is_some()
+            || sender.local.lock().unwrap().is_some()
+            || !capture_children().is_empty()
+        {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .map_err(|_| "stop did not release remote video, local preview or FFmpeg")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+#[ignore = "Requires owned disposable Linux CPU-only SFU with two fixture grants"]
+async fn synthetic_video_replacement_survives_stale_stop_and_releases_receiver() {
+    assert_eq!(
+        std::env::var("SCREENSHARE_TEST_DISPOSABLE").as_deref(),
+        Ok("1")
+    );
+    assert!(
+        cfg!(target_os = "linux"),
+        "requires an isolated Linux runner"
+    );
+    // Encoder::start probes hardware when present. This test is CPU-only.
+    let render_device = match std::fs::read_dir("/dev/dri") {
+        Ok(mut devices) => devices.any(|entry| {
+            entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("renderD")
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(_) => panic!("cannot check the runner for GPU devices"),
+    };
+    assert!(
+        !render_device
+            && !Path::new("/dev/dxg").exists()
+            && !std::fs::read_dir("/dev")
+                .unwrap()
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().starts_with("nvidia")),
+        "requires a runner without GPU devices"
+    );
+    assert!(std::env::var("FLINT_TEST_FAST_CAPTURE").as_deref() != Ok("1"));
+    let url = std::env::var("ORBITCHAT_TEST_LIVEKIT_URL").unwrap();
+    let addr: SocketAddrV4 = url
+        .strip_prefix("ws://")
+        .expect("expected ws loopback")
+        .parse()
+        .expect("expected literal IPv4 and port");
+    assert!(addr.ip() == &Ipv4Addr::LOCALHOST && addr.port() != 0);
+    let grants: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(std::env::var_os("ORBITCHAT_TEST_MEDIA_TOKENS").unwrap()).unwrap(),
+    )
+    .expect("invalid disposable grants");
+    let receiver = Rtc::connect_synthetic(&url, grants["receiver"].as_str().unwrap())
+        .await
+        .expect("receiver connection failed");
+    let sender = match Rtc::connect_synthetic(&url, grants["sender"].as_str().unwrap()).await {
+        Ok(sender) => sender,
+        Err(_) => {
+            receiver.close().await;
+            panic!("sender connection failed");
+        }
+    };
+    let result = timeout(Duration::from_secs(75), exercise(&sender, &receiver)).await;
+    timeout(Duration::from_secs(15), async {
+        tokio::join!(sender.close(), receiver.close());
+    })
+    .await
+    .expect("session teardown timed out");
+    result.expect("session exercise timed out").unwrap();
+    assert!(!sender.connected.load(Ordering::Acquire));
+    assert!(!receiver.connected.load(Ordering::Acquire));
+}

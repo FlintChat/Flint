@@ -169,9 +169,34 @@ jobs:
             ~/.gradle/caches/jars-*
             ~/.gradle/caches/transforms-*
             ~/.gradle/caches/9.9.4
-          key: android-jvm-v1-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
+          # CodeQL can finish before the JVM tests resolve Robolectric's
+          # native runtime. Only a successful test job may seed this key.
+          key: android-jvm-tests-v2-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', '*.gradle', 'gradle.properties', 'screenshare/android/**/*.gradle*', 'screenshare/android/**/gradle.properties') }}
           restore-keys: |
+            android-jvm-tests-v2-${{ runner.os }}-
             android-jvm-v1-${{ runner.os }}-
+      # Robolectric resolves its instrumented SDK at test runtime outside Gradle.
+      - name: Restore Robolectric SDK
+        id: robolectric-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-sdk-v1-${{ runner.os }}-${{ hashFiles('screenshare/android/kotlin/app/build.gradle.kts', '**/robolectric.properties') }}
+          restore-keys: |
+            robolectric-sdk-v1-${{ runner.os }}-
+      - name: Check Robolectric SDK integrity
+        if: steps.robolectric-cache.outputs.cache-matched-key != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          jars=("$HOME"/.m2/repository/org/robolectric/android-all-instrumented/*/*.jar)
+          test "${#jars[@]}" -gt 0
+          for jar in "${jars[@]}"; do
+            expected="$(cat "$jar.sha512")"
+            [[ "$expected" =~ ^[[:xdigit:]]{128}$ ]]
+            printf '%s  %s\n' "$expected" "$jar" | sha512sum --check --status
+          done
       - name: Build Compose APKs and test debug and release
         run: ./gradlew --no-daemon :compose:app:assembleDebug :compose:app:testDebugUnitTest :compose:app:testReleaseUnitTest
       - name: Verify APK versions, package identity and architectures
@@ -199,6 +224,15 @@ jobs:
           path: screenshare/android/kotlin/app/build/reports/jacoco/**/*.xml
           if-no-files-found: error
           retention-days: 14
+      - name: Save Robolectric SDK
+        if: >-
+          steps.robolectric-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
       - name: Save downloaded Gradle dependencies on main
         if: >-
           steps.gradle-cache.outputs.cache-hit != 'true' &&

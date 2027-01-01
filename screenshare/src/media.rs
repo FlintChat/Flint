@@ -1761,3 +1761,7 @@ mod tests {
 #[cfg(test)]
 #[path = "media_memory_tests.rs"]
 mod memory_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/media_callbacks.rs"]
+mod callback_tests;

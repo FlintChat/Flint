@@ -47,6 +47,8 @@ class CoverageProducerTriggerTests(unittest.TestCase):
             ("pull_request", ["contracts/openapi.yaml"], {"backend"}),
             ("pull_request", ["server/src/api.py", "screenshare/src/chat.rs"], {"backend", "screenshare"}),
             ("pull_request", ["screenshare/src/chat.rs"], {"screenshare"}),
+            ("pull_request", [".github/workflows/screenshare.yml"], {"screenshare"}),
+            ("pull_request", ["screenshare/scripts/task-report.py"], {"screenshare"}),
             ("pull_request", ["server/src/api.py"], {"backend"}),
             ("pull_request", ["screenshare/tests/native_file_drop.cpp"], {"screenshare"}),
             ("pull_request", ["infra/network/inventory.py"], {"backend"}),

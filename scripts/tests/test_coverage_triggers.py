@@ -102,6 +102,51 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         self.assertFalse(compiler.startswith(fallbacks[0]))
         self.assertTrue(any(compiler.startswith(prefix) for prefix in fallbacks[1:]))
 
+    def test_robolectric_sdk_cache_is_scoped_and_never_saved_from_pull_requests(self):
+        workflow = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
+        path = "~/.m2/repository/org/robolectric/android-all-instrumented"
+        self.assertEqual(workflow.count("path: " + path), 2)
+        restore = workflow.split("id: robolectric-cache", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("uses: actions/cache/restore@", restore)
+        self.assertIn("path: " + path, restore)
+        self.assertIn("hashFiles(", restore)
+        self.assertLess(workflow.index("id: robolectric-cache"), workflow.index(":compose:app:testDebugUnitTest"))
+        save = workflow.split("name: Save Robolectric SDK", 1)[1].split("      - name:", 1)[0]
+        self.assertIn("uses: actions/cache/save@", save)
+        self.assertIn("path: " + path, save)
+        self.assertIn("steps.robolectric-cache.outputs.cache-primary-key", save)
+        self.assertIn("github.ref == 'refs/heads/main'", save)
+        self.assertIn("github.event_name == 'push'", save)
+        self.assertNotIn("pull_request", save)
+        self.assertLess(workflow.index("name: Upload SonarQube JVM coverage artifact"),
+                        workflow.index("name: Save Robolectric SDK"))
+
+    def test_robolectric_rejects_broken_or_unverified_cached_jars(self):
+        import hashlib
+
+        workflow = Path(".github/workflows/android.yml").read_text(encoding="utf-8")
+        check = workflow.split("name: Check Robolectric SDK integrity", 1)[1]
+        script = textwrap.dedent(check.split("run: |", 1)[1].split("\n      - name:", 1)[0])
+        with tempfile.TemporaryDirectory() as root:
+            home = Path(root)
+            jar = home / ".m2/repository/org/robolectric/android-all-instrumented/fixture/android.jar"
+            jar.parent.mkdir(parents=True)
+            data = b"fixture"
+            digest = hashlib.sha512(data).hexdigest()
+            for payload, checksum, expected in ((data, digest, True), (b"partial", digest, False),
+                                                (data, None, False)):
+                with self.subTest(payload=payload, checksum_present=checksum is not None):
+                    jar.write_bytes(payload)
+                    sidecar = jar.with_suffix(".jar.sha512")
+                    if checksum is not None:
+                        sidecar.write_text(checksum)
+                    else:
+                        sidecar.unlink(missing_ok=True)
+                    process = subprocess.run([shutil.which("bash"), "-c", script],
+                                             env=dict(os.environ, HOME=home.as_posix()),
+                                             capture_output=True, timeout=10)
+                    self.assertEqual(process.returncode == 0, expected)
+
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
         for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):
             text = Path(path).read_text(encoding="utf-8")

@@ -1,9 +1,7 @@
 use super::*;
 use serde_json::{json, Value};
 
-#[path = "artwork_window.rs"]
-mod artwork_window;
-use artwork_window::window;
+use crate::artwork_window::window;
 
 fn saved(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()

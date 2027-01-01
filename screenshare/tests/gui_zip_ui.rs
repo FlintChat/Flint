@@ -8,6 +8,9 @@ use slint::{
 };
 use std::rc::Rc;
 use screenshare::ui::*;
+#[cfg(test)]
+#[path = "support/artwork_window.rs"]
+mod artwork_window;
 #[path = "../src/appearance.rs"]
 mod appearance;
 #[path = "../src/sidebar_image.rs"]

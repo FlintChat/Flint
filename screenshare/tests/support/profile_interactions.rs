@@ -1,26 +1,9 @@
-use crate::{profile, AppWindow};
+use crate::{artwork_window::window, profile};
 use serde_json::{json, Value};
-use slint::platform::{
-    software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
-    Platform, WindowAdapter,
-};
-use slint::ComponentHandle;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
-
-struct Headless;
-impl Platform for Headless {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
-        Ok(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))
-    }
-}
-
-fn window() -> AppWindow {
-    slint::platform::set_platform(Box::new(Headless)).unwrap();
-    AppWindow::new().unwrap()
-}
 
 fn saved(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()

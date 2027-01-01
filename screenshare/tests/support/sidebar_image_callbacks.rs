@@ -1,8 +1,6 @@
 use super::*;
+use crate::artwork_window::window;
 use serde_json::{json, Value};
-#[path = "artwork_window.rs"]
-mod artwork_window;
-use artwork_window::window;
 
 fn wait(mut ready: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(8);

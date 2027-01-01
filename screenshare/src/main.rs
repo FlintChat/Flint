@@ -4,6 +4,9 @@ use slint::ComponentHandle;
 use std::{collections::HashMap, path::PathBuf};
 
 use screenshare::ui::*;
+#[cfg(test)]
+#[path = "../tests/support/artwork_window.rs"]
+mod artwork_window;
 
 mod backend;
 mod call_video;

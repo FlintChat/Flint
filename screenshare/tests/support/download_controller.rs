@@ -138,3 +138,27 @@ fn failed_copy_leaves_existing_directory_and_no_staging_files() {
     );
     assert_eq!(fs::read(&source).unwrap(), b"new");
 }
+
+#[test]
+fn switching_rooms_discards_the_pending_target_and_allows_the_next_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = chat(None);
+    let requests = Rc::new(RefCell::new(Vec::new()));
+    let record = requests.clone();
+    app.on_chat_save_attachment_to(move |id, index, path| {
+        record.borrow_mut().push((id, index, path.to_string()));
+    });
+    let parent = dir.path().to_owned();
+    let _runtime = setup_with_destination(&app, move |name| Ok(Some(parent.join(name))));
+    app.invoke_chat_download_attachment_at(33, 3);
+    app.set_chat_active_id("replacement".into());
+    // The timer is pumped only after changing rooms, even if the worker has finished.
+    until(|| {
+        app.invoke_chat_download_attachment(33);
+        app.get_chat_status() != "A download is already in progress."
+    });
+    until(|| !requests.borrow().is_empty());
+    let expected = dir.path().join("first.txt").to_string_lossy().into_owned();
+    assert_eq!(*requests.borrow(), vec![(33, 0, expected)]);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}

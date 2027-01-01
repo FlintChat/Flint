@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,6 +106,9 @@ class MessageInteractionsTest {
             listOf(message.copy(body = "", attachments = listOf(video)))) }
         ui.onNodeWithContentDescription("Play demo.mp4").performClick()
         verify(model).open(video)
+        val opened = mockingDetails(model).invocations.filter { it.method.name == "open" }
+            .map { it.arguments.single() }
+        assertEquals(listOf(pdf, image, video), opened)
     }
 
     @Test fun quotedMessageJumpUsesTheReferencedIdNotTheReply() {

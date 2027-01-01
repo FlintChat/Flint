@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +24,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = android.app.Application::class)
 class SettingsScreenTest {
     @get:Rule val ui = composeScreenRule()
     private val model = mock(FlintModel::class.java)
@@ -40,6 +41,7 @@ class SettingsScreenTest {
     ) {
         shadowOf(manager).setNotificationsEnabled(allowed)
         manager.createNotificationChannel(NotificationChannel(MessageNotifier.CHANNEL, "Messages", importance))
+        assertEquals(importance, manager.getNotificationChannel(MessageNotifier.CHANNEL).importance)
         `when`(model.backgroundMessages).thenReturn(true)
         `when`(model.keepChatConnected).thenReturn(connected)
         ui.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }

@@ -112,4 +112,16 @@ class MicrophoneGainTest {
         gain.muted=false;gain.percent=0f
         assertEquals(listOf(1000,-1000,32000,-32000),output())
     }
+
+    @Test fun unknownAudioFormatIsSilencedAndRetirePreventsLaterInput() {
+        val gain = MicrophoneGain().also { it.muted = false }
+        val buffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+            .also { it.putInt(0, 0x7f7f7f7f) }
+        gain.onBuffer(buffer, 999, 1, 48000, 4, 17)
+        assertEquals(listOf(0, 0, 0, 0), (0 until 4).map { buffer.get(it).toInt() })
+        gain.retire()
+        val after = pcm(12000)
+        gain.onBuffer(after, AudioFormat.ENCODING_PCM_16BIT, 1, 48000, 2, 19)
+        assertEquals(listOf(0), samples(after))
+    }
 }

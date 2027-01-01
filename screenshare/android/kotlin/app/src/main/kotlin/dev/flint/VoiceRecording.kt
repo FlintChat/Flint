@@ -60,14 +60,16 @@ internal suspend fun withLocalInput(
 }
 
 internal suspend fun captureVoice(
-    context: Context, callId: String?, finish: Deferred<Boolean>, onStarted: () -> Unit, accept: (StagedFile) -> Boolean
+    context: Context, callId: String?, finish: Deferred<Boolean>, onStarted: () -> Unit,
+    input: suspend (suspend (suspend () -> ShortArray) -> Unit) -> Unit = { withLocalInput(context, callId, it) },
+    accept: (StagedFile) -> Boolean
 ) = withContext(Dispatchers.IO) {
     if (finish.isCompleted) return@withContext
     val file = File.createTempFile("voice-", ".wav", context.cacheDir)
     var kept = false
     try {
         var size = 0
-        withLocalInput(context, callId) { read ->
+        input { read ->
             withContext(Dispatchers.Main.immediate) { onStarted() }
             RandomAccessFile(file, "rw").use { output ->
                 output.seek(WAV_HEADER_BYTES.toLong())

@@ -34,9 +34,24 @@ final class AndroidUpdater {
     private static final int MAX_MANIFEST_BYTES = 16384;
     private static final int SIGNING_FLAGS = PackageManager.GET_SIGNING_CERTIFICATES;
     private final Activity activity;
+    private final int sdk;
+    private final String[] supportedAbis;
+    private final ConnectionFactory connections;
     private JSONObject available;
 
+    interface ConnectionFactory {
+        HttpsURLConnection connect(URL url) throws IOException;
+    }
+
     AndroidUpdater(Activity activity) {
+        this(activity, Build.VERSION.SDK_INT, Build.SUPPORTED_ABIS,
+            url -> (HttpsURLConnection) url.openConnection());
+    }
+
+    AndroidUpdater(Activity activity, int sdk, String[] supportedAbis, ConnectionFactory connections) {
+        this.sdk = sdk;
+        this.supportedAbis = supportedAbis;
+        this.connections = connections;
         this.activity = activity;
     }
 
@@ -75,7 +90,7 @@ final class AndroidUpdater {
 
     synchronized Result checkForUpdate() throws Exception {
         available = null;
-        if (!PACKAGE.equals(activity.getPackageName()) || !Arrays.asList(Build.SUPPORTED_ABIS).contains(ABI)) {
+        if (!PACKAGE.equals(activity.getPackageName()) || !Arrays.asList(supportedAbis).contains(ABI)) {
             return new Result(false, "This update channel is available for ARM64 Flint installations.", null);
         }
         JSONObject manifest = readManifest();
@@ -147,9 +162,9 @@ final class AndroidUpdater {
         return activity.getPackageManager().getPackageInfo(activity.getPackageName(), SIGNING_FLAGS);
     }
 
-    private static HttpsURLConnection open(String url) throws IOException {
+    private HttpsURLConnection open(String url) throws IOException {
         if (!url.startsWith(BASE)) throw new IOException("Unexpected update origin");
-        HttpsURLConnection connection = (HttpsURLConnection) new URL(url).openConnection();
+        HttpsURLConnection connection = connections.connect(new URL(url));
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(30000);
         connection.setInstanceFollowRedirects(false);
@@ -162,7 +177,7 @@ final class AndroidUpdater {
         }
     }
 
-    private static JSONObject readManifest() throws Exception {
+    private JSONObject readManifest() throws Exception {
         HttpsURLConnection connection = open(BASE + "mobile-update-manifest.json");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (InputStream input = connection.getInputStream()) {
@@ -184,14 +199,14 @@ final class AndroidUpdater {
         long code = manifest.getLong("version_code");
         if (manifest.getInt("schema") != 1 || !PACKAGE.equals(manifest.getString("package"))
                 || !ABI.equals(manifest.getString("abi")) || manifest.getInt("min_sdk") < 28
-                || manifest.getInt("min_sdk") > Build.VERSION.SDK_INT || code <= 0 || code > 2100000000L
+                || manifest.getInt("min_sdk") > sdk || code <= 0 || code > 2100000000L
                 || size <= 0 || size > MAX_APK_BYTES || !manifest.getString("sha256").matches("[0-9a-f]{64}")) {
             throw new IOException("Invalid update metadata");
         }
         return manifest;
     }
 
-    private static void download(JSONObject manifest, File target) throws Exception {
+    private void download(JSONObject manifest, File target) throws Exception {
         long size = manifest.getLong("bytes");
         long written = 0;
         MessageDigest hash = MessageDigest.getInstance("SHA-256");

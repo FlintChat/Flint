@@ -1,0 +1,114 @@
+name: Rust branch coverage experiment
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/rust-branch-coverage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Nightly LLVM branch diagnostics
+    if: github.repository == 'FlintChat/Flint' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NIGHTLY: nightly-2026-12-31
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      CARGO_BUILD_JOBS: "4"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      DISABLE_TELEMETRY: "1"
+      QT_QPA_PLATFORM: offscreen
+      SDL_AUDIODRIVER: dummy
+      SDL_VIDEODRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Pin experimental compiler and reporting tools
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          rustup toolchain install "$NIGHTLY" --profile minimal --component llvm-tools-preview
+          cargo +"$NIGHTLY" install cargo-llvm-cov --version '=0.9.4' --locked
+          rustc +"$NIGHTLY" -Vv
+          cargo +"$NIGHTLY" llvm-cov --version
+      - name: Install native dependencies for manual workspace runs
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # The pinned prebuilt WebRTC archive requires Clang 21 for its libc++ headers.
+          key="$RUNNER_TEMP/llvm-archive-key.asc"
+          curl --proto '=https' --fail --silent --show-error https://apt.llvm.org/llvm-snapshot.gpg.key --output "$key"
+          fingerprints="$(gpg --batch --show-keys --with-colons "$key" | awk -F: '
+            $1 == "pub" { primary = 1; next }
+            $1 == "fpr" && primary { print $10; primary = 0 }
+          ')"
+          test "$fingerprints" = '6084F3CF814B57C1CF12EFD515CF4D18AF4F7421'
+          sudo install -m 0644 "$key" /usr/share/keyrings/orbitchat-llvm.asc
+          echo 'deb [signed-by=/usr/share/keyrings/orbitchat-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
+            sudo tee /etc/apt/sources.list.d/orbitchat-llvm.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y build-essential bear clang-21 pkg-config libdbus-1-dev libglib2.0-dev libxkbcommon-dev libxcb1-dev libfontconfig1-dev qt6-base-dev qt6-wayland libgbm-dev ffmpeg
+      - name: Measure branches once and compare LLVM and LCOV counters
+        id: measure
+        run: |
+          set -euo pipefail
+          # The PR smoke test needs no media stack. Manual runs cover the workspace.
+          scope=(-p orbitchat-update-core)
+          features=()
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            export CC=clang-21 CXX=clang++-21
+            scope=(--workspace)
+            features=(--features synthetic-media-tests)
+          fi
+          dest="$RUNNER_TEMP/branch-diagnostics"
+          mkdir "$dest"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$SOURCE_SHA" > "$dest/sha.txt"
+          args=(--branch --manifest-path screenshare/Cargo.toml "${scope[@]}")
+          cargo +"$NIGHTLY" llvm-cov "${args[@]}" --locked --all-targets "${features[@]}" \
+            --lcov --output-path "$dest/branches.lcov" -- --test-threads=1
+          cargo +"$NIGHTLY" llvm-cov report "${args[@]}" --json --summary-only \
+            --output-path "$dest/summary.json"
+          python3 - "$dest" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          from pathlib import Path
+
+          folder = Path(sys.argv[1])
+          totals = json.loads((folder / "summary.json").read_text())["data"][0]["totals"]
+          rows = (folder / "branches.lcov").read_text().splitlines()
+          counts = [row.rsplit(",", 1)[1] for row in rows if row.startswith("BRDA:")]
+          found = sum(int(row[4:]) for row in rows if row.startswith("BRF:"))
+          hit = sum(int(row[4:]) for row in rows if row.startswith("BRH:"))
+          taken = sum(int(n) > 0 for n in counts if n != "-")
+          print("Experimental LLVM results for", (folder / "sha.txt").read_text().strip())
+          for metric in ("lines", "functions", "regions", "branches"):
+              print(f"- {metric} {totals[metric]['covered']}/{totals[metric]['count']}")
+          print(f"- LCOV summary {hit}/{found}, positive records {taken}/{len(counts)}")
+          print(f"- Records with no execution count {counts.count('-')}")
+          files = [Path(row[3:]).resolve() for row in rows if row.startswith("SF:")]
+          core = Path("screenshare/update-core/src").resolve()
+          if not any(path.is_relative_to(core) and path.is_file() for path in files):
+              raise SystemExit("Missing mapped update-core source files")
+          if not counts or not found or not hit or not taken or not totals["branches"]["count"]:
+              raise SystemExit("Missing branch counters")
+          if (hit, found) != (totals["branches"]["covered"], totals["branches"]["count"]):
+              raise SystemExit("LLVM summary and LCOV totals differ")
+          if "-" in counts:
+              print("Unexecuted branches use a non-numeric LCOV marker.")
+          if (taken, len(counts)) != (hit, found):
+              print("Inconclusive for Sonar import. Raw records disagree with the LLVM summary.")
+          PY
+      - name: Preserve raw experimental data only
+        if: (success() || failure()) && steps.measure.outputs.created == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nightly-branches-${{ env.SOURCE_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/branch-diagnostics/
+          if-no-files-found: error
+          retention-days: 7

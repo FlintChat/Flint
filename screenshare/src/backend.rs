@@ -4030,6 +4030,9 @@ mod android_attachment_tests;
 #[path = "backend/stage_b_tests.rs"]
 mod stage_b_tests;
 #[cfg(test)]
+#[path = "backend/profile_flow_tests.rs"]
+mod profile_flow_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use slint::Model;

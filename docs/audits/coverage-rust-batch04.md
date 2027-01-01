@@ -1,35 +1,38 @@
 # Rust desktop coverage checkpoint, batch 4
 
-Base [#454](https://github.com/FlintChat/Flint/pull/454) bdfb9ae2.
-This adds 33 cases beyond batch 3. The tests cover eight encoder decisions and
-framing contracts, eight device transitions, six download cases, five palette
-cases and six sidebar callbacks. Device snapshots are supplied without discovery.
-The only substituted file-dialog operation selects a path inside a temporary
-directory. Actual copying, persistence, decoding and callback dispatch are tested.
+The Windows rerun measured commit `3231e845f87eb7cebaf79a8de3cbc19b5e667e1d`
+on base [#456](https://github.com/FlintChat/Flint/pull/456), 6d14c272. It includes
+the updated device refresh worker, encoder startup and signaling rejection.
+Cargo returned 0 with 1326 passed executions and 20 existing ignored cases.
+This PR adds 99 distinct test definitions, including 39 beyond batch 3.
+Multiple targets execute shared modules. Device lists and dialog choices
+come from isolated fixtures. Real files, Slint callbacks, FFmpeg processes and
+a rejecting loopback signaling endpoint exercise the application boundaries.
 
 | Windows LLVM | Covered lines | Covered functions |
 | --- | ---: | ---: |
 | Batch 1 | 24002/35087 | 2385/3663 |
 | Batch 3 | 25063/35119 | 2488/3671 |
-| Batch 4 | 25668/35172 | 2543/3677 |
-| screenshare/src | 20756/28573 | 2137/3031 |
+| Initial batch 4 | 25668/35172 | 2543/3677 |
+| Rerun 3231e845 | 25884/35211 | 2567/3681 |
+| screenshare/src | 20972/28612 | 2161/3035 |
 | update-core | 2853/3484 | 250/355 |
 | update-helper | 1212/1877 | 111/157 |
 | release-tool | 847/1238 | 45/134 |
 
 The 87 LCOV source records all resolve within the batch 4 worktree. There
-were 605 additional covered lines and 552 fewer missed lines from batch 3.
+were 821 additional covered lines and 729 fewer missed lines from batch 3.
 Inline Rust tests in src can affect these counters. The new tests themselves
 live in separate support files. No branch or region estimate was inferred.
 
-The initial Windows run used the same production sources as the final commit.
-The final renderer registration is shared by the theme, profile and sidebar
-tests. The 42 affected executions passed on the updated version. Independent
-review also prompted a regression test that changes conversations before the
-pending remote file selection is dispatched.
+The earlier flint-rust-all04.lcov report came from the working tree at
+98b7a215 with the pending conversation-switch test. It predates renderer
+cleanup, asynchronous device discovery changes and the encoder startup
+extraction. The later full 3231e845 run supersedes it and is the source of
+the component rows above. Both reports used Rust 1.98.0 on Windows.
 
-Device selection covers 271/443 lines, attachment downloads 128/152,
-GPU encoder 324/804, theme editor 227/234 and sidebar images 248/274.
+Device selection covers 345/473 lines, attachment downloads 128/152,
+GPU encoder 387/813, theme editor 227/234 and sidebar images 248/274.
 Actual driver integration and display capture require appropriate hardware.
 
 ## Review verification
@@ -71,6 +74,16 @@ Add 99 Rust test definitions covering account state, network and session errors,
 {
   "version": 1,
   "tests": [
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml --workspace --all-targets --features synthetic-media-tests --lcov --output-path E:/Temp/flint-rust-3231e845.lcov -- --test-threads=1",
+      "environment": "Windows, 3231e845f87eb7cebaf79a8de3cbc19b5e667e1d, Rust 1.98.0, synthetic media",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "E:/Temp/flint-rust-3231e845.lcov (1326 passed executions, 20 ignored)"
+    },
     {
       "platform": "Windows",
       "kind": "automated",
@@ -144,7 +157,7 @@ Add 99 Rust test definitions covering account state, network and session errors,
     }
   ],
   "limitations": [
-    "Full Windows coverage was collected before final cleanup of the shared test renderer. All three affected targets were retested separately after that change. JaCoCo and LCOV must be generated again by CI on the PR head.",
+    "The first workspace measurement predates renderer cleanup, device refresh and encoder startup changes. Only the later full run at 3231e845 measures their combined state. CI generates its own exact-SHA reports.",
     "No physical capture, GPU encode, real update publication, system installation or live SFU. Stable Rust branch coverage is unavailable."
   ]
 }

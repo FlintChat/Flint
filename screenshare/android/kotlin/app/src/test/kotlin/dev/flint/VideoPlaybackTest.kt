@@ -78,6 +78,15 @@ class VideoPlaybackTest {
         assertEquals(count + 1, players.size)
     }
 
+    private fun awaitReleased(player: ShadowMediaPlayer) {
+        // Compose may be idle while the media worker is still unwinding on IO.
+        ui.waitUntil(5_000) {
+            ui.waitForIdle()
+            player.state == State.END
+        }
+        assertEquals(State.END, player.state)
+    }
+
     private fun streamedVideo(): VideoRangeSource {
         val source = VideoRangeSource(4, 4) { _, _ -> byteArrayOf(1, 2, 3, 4) }
         `when`(model.videoSource(video)).thenReturn(source)
@@ -121,9 +130,8 @@ class VideoPlaybackTest {
             val holder = surface()
             holder.callbacks.forEach { it.surfaceDestroyed(holder) }
         }
-        ui.waitForIdle()
+        awaitReleased(players.single())
         assertThrows(IOException::class.java) { source.readAt(0, ByteArray(1), 0, 1) }
-        assertEquals(State.END, players.single().state)
         ui.onNodeWithText("Download and play").assertDoesNotExist()
     }
 
@@ -131,8 +139,7 @@ class VideoPlaybackTest {
         val source = streamedVideo()
         ui.runOnIdle { players.single().invokePreparedListener() }
         ui.runOnIdle { visible.value = false }
-        ui.waitForIdle()
-        assertEquals(State.END, players.single().state)
+        awaitReleased(players.single())
         assertThrows(IOException::class.java) { source.readAt(0, ByteArray(1), 0, 1) }
     }
 
@@ -143,7 +150,7 @@ class VideoPlaybackTest {
         }
         ui.runOnIdle { players.single().invokeErrorListener(MediaPlayer.MEDIA_ERROR_UNKNOWN, 0) }
         ui.onNodeWithText("This video couldn’t stream.").assertExists()
-        assertEquals(State.END, players.single().state)
+        awaitReleased(players.single())
         assertThrows(IOException::class.java) { source.readAt(0, ByteArray(1), 0, 1) }
         ui.onNodeWithText("Download and play").performClick()
         ui.onNodeWithText("Couldn’t download the video.").assertExists()
@@ -220,8 +227,7 @@ class VideoPlaybackTest {
             val holder = surface()
             holder.callbacks.forEach { it.surfaceDestroyed(holder) }
         }
-        ui.waitForIdle()
-        assertEquals(State.END, original.state)
+        awaitReleased(original)
         createSurface()
         ui.runOnIdle { players.last().invokePreparedListener() }
         assertEquals(State.STARTED, players.last().state)

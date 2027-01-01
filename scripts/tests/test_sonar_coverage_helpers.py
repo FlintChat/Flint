@@ -1,4 +1,5 @@
 import json
+import runpy
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,36 @@ from scripts.sonar_coverage_helpers import (
 
 
 class SonarCoverageHelperTests(unittest.TestCase):
+    def test_cli_maps_java_and_kotlin_in_both_variants_without_mixing_counters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder, filename in (("java", "Update.java"), ("kotlin", "Model.kt")):
+                package = root / folder / "dev/flint"
+                package.mkdir(parents=True)
+                (package / filename).touch()
+            # A matching basename in a different package must not retain an external class.
+            (root / "java/dev/flint/Foreign.java").touch()
+            reports = [root / "debug.xml", root / "release.xml"]
+            for hits, report in enumerate(reports):
+                report.write_text(f"""<report><package name="dev/flint">
+                    <class name="dev/flint/Update" sourcefilename="Update.java"/>
+                    <class name="dev/flint/Model$Job" sourcefilename="Model.kt"/>
+                    <sourcefile name="Model.kt"><line nr="4" ci="{hits}" mi="{1-hits}"/></sourcefile>
+                    </package><package name="foreign"><class name="foreign/Foreign" sourcefilename="Foreign.java"/>
+                    <sourcefile name="Foreign.java"/></package></report>""", encoding="utf-8")
+            helper = Path(__file__).resolve().parents[1] / "sonar_coverage_helpers.py"
+            argv = [str(helper), "prune-jacoco", "--source-root", str(root / "java"),
+                    "--source-root", str(root / "kotlin"), *map(str, reports)]
+            with patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as result:
+                runpy.run_path(argv[0], run_name="__main__")
+            self.assertEqual(result.exception.code, 0)
+            for hits, report in enumerate(reports):
+                tree = ET.parse(report)
+                self.assertEqual([e.get("sourcefilename") for e in tree.findall(".//class")],
+                                 ["Update.java", "Model.kt"])
+                self.assertEqual([e.get("name") for e in tree.findall(".//sourcefile")], ["Model.kt"])
+                self.assertEqual(tree.find(".//line").attrib, {"nr": "4", "ci": str(hits), "mi": str(1-hits)})
+
     def test_compile_database_keeps_driver_and_drops_internal_cc1(self):
         driver = {
             "arguments": [
@@ -54,6 +85,28 @@ class SonarCoverageHelperTests(unittest.TestCase):
             ):
                 self.assertEqual(main(), 0)
             self.assertIn("clang++", output_path.read_text(encoding="utf-8"))
+
+    def test_cli_refuses_in_place_compilation_database_and_keeps_raw_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "compile_commands.json"
+            content = '[{"arguments":["clang++","-c","drop.cpp","-o","drop.o"]}]'
+            raw.write_text(content, encoding="utf-8")
+            with patch.object(sys, "argv", ["helper", "filter-compile-commands", str(raw), str(raw)]):
+                with self.assertRaisesRegex(ValueError, "must be different"):
+                    main()
+            self.assertEqual(raw.read_text(encoding="utf-8"), content)
+
+    def test_cli_invalid_second_report_prevents_partial_jacoco_rewrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            report = source / "first.xml"
+            content = '<report><package name="external"><sourcefile name="Unknown.kt"/></package></report>'
+            report.write_text(content, encoding="utf-8")
+            argv = ["helper", "prune-jacoco", "--source-root", tmp, str(report), tmp]
+            with patch.object(sys, "argv", argv):
+                with self.assertRaisesRegex(ValueError, "regular file"):
+                    main()
+            self.assertEqual(report.read_text(encoding="utf-8"), content)
 
     def test_cli_prunes_jacoco_with_validated_directory_root(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -223,6 +223,8 @@ fn pending_reply_blocks_discard_until_rejected_then_accepts_a_new_draft() {
     c.adapter.discard_send(&room).unwrap();
     c.adapter.send_many(&room, "second", vec![]).unwrap();
     let next = c.request(Method::POST, &path);
+    assert_eq!(next.body["content"], "second");
+    assert_eq!(next.body["attachment_ids"], json!([]));
     assert!(next.body["reply_to_id"].is_null());
     assert_ne!(request.body["client_nonce"], next.body["client_nonce"]);
     let mut message = fixture_message(scope, Uuid::new_v4(), "second");
@@ -298,6 +300,9 @@ fn edit_response_from_wrong_room_never_replaces_original_or_loses_unsaved_text()
     );
     assert_eq!(error, "Message scope changed.");
     assert_eq!(c.adapter.messages(&room)[0].body, "original");
+    let cached = c.adapter.hub.remote_messages.lock().unwrap();
+    assert_eq!(cached[&server].direct_conversation_id, Some(scope));
+    assert_eq!(cached[&server].content.as_deref(), Some("original"));
 }
 
 #[test]

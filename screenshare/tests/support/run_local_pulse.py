@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -101,8 +102,13 @@ def exercise(root, case, coverage, env, daemon):
         result = subprocess.run(["timeout", "-k", "5s", "480s", *command(case, coverage)], cwd=ROOT, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=500)
         if result.returncode:
-            print(f"{case} failed (exit {result.returncode}, panics {result.stdout.count('panicked at ')})",
-                  flush=True)
+            # Keep actionable locations, never arbitrary test or subprocess output.
+            fields = re.findall(
+                r"(?:src/(?:microphone|audio_playback)|tests/screen_audio_isolation)\.rs:[0-9]{1,6}:[0-9]{1,6}"
+                r"|error\[E[0-9]{4}\]", result.stdout,
+            )
+            detail = ", ".join(list(dict.fromkeys(fields))[:5]) or "no Rust diagnostic location"
+            print(f"{case} failed (exit {result.returncode}): {detail}", flush=True)
         result.check_returncode()
     finally:
         done.set()

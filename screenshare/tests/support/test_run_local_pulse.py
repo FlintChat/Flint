@@ -95,6 +95,23 @@ class LocalPulseTest(unittest.TestCase):
         exited.terminate.assert_not_called()
         exited.kill.assert_not_called()
 
+    def test_exit_101_reports_only_bounded_source_locations_and_error_codes(self):
+        from contextlib import redirect_stdout
+
+        diagnostic = "thread 'owned' panicked at src/microphone.rs:558:17:\n"
+        output = "error[E0277]: private contents\n" + diagnostic * 100 + "untrusted output"
+        result = subprocess.CompletedProcess(["cargo"], 101, output)
+        captured = io.StringIO()
+        with patch("run_local_pulse.subprocess.run", return_value=result), redirect_stdout(captured):
+            with self.assertRaises(subprocess.CalledProcessError):
+                pulse.exercise(Path("."), pulse.MIC, True, {}, Mock())
+        message = captured.getvalue()
+        self.assertIn("src/microphone.rs:558:17", message)
+        self.assertIn("E0277", message)
+        self.assertNotIn("private contents", message)
+        self.assertNotIn("untrusted output", message)
+        self.assertLess(len(message), 512)
+
     def test_only_the_failure_fixture_stops_its_own_daemon_on_request(self):
         for case in (pulse.FAILURE, pulse.FILTER):
             with tempfile.TemporaryDirectory() as directory:

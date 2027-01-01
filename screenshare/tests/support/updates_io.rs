@@ -40,6 +40,15 @@ fn hidden(path: &Path) -> Command {
 }
 
 fn fixture_output(cmd: &mut Command) -> std::process::Output {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    fixture_output_until(cmd, || Instant::now() >= deadline)
+        .unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn fixture_output_until(
+    cmd: &mut Command,
+    expired: impl Fn() -> bool,
+) -> Result<std::process::Output, String> {
     use std::io::Seek;
 
     // File-backed output cannot deadlock the deadline on a full pipe.
@@ -50,15 +59,14 @@ fn fixture_output(cmd: &mut Command) -> std::process::Output {
         .stderr(stderr.try_clone().unwrap())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
-            break status;
+            break Some(status);
         }
-        if Instant::now() >= deadline {
+        if expired() {
             let _ = child.kill();
             child.wait().unwrap();
-            panic!("owned updater fixture timed out");
+            break None;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
@@ -68,11 +76,20 @@ fn fixture_output(cmd: &mut Command) -> std::process::Output {
         file.take(64 * 1024).read_to_end(&mut bytes).unwrap();
         bytes
     };
-    std::process::Output {
+    let stdout = read(&mut stdout);
+    let stderr = read(&mut stderr);
+    let Some(status) = status else {
+        return Err(format!(
+            "owned updater fixture timed out\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr),
+        ));
+    };
+    Ok(std::process::Output {
         status,
-        stdout: read(&mut stdout),
-        stderr: read(&mut stderr),
-    }
+        stdout,
+        stderr,
+    })
 }
 
 #[test]
@@ -291,6 +308,14 @@ fn main() {
     }
     std::io::stdout().write_all(&fs::read(root.join("out")).unwrap()).unwrap();
     std::io::stderr().write_all(&fs::read(root.join("err")).unwrap()).unwrap();
+    if args[0]=="stall" {
+        std::io::stdout().flush().unwrap();
+        std::io::stderr().flush().unwrap();
+        let lock=fs::File::create(root.join("child-lock")).unwrap();
+        lock.lock().unwrap();
+        fs::write(root.join("ready"), b"").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    }
     if root.join("failure").exists() { std::process::exit(12); }
 }
 "#,
@@ -310,6 +335,37 @@ fn main() {
         profile_name: "test".into(),
         stage: Mutex::new(None),
     }
+}
+
+#[test]
+fn timeout_retains_bounded_diagnostics_from_both_streams() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let checker = protocol_writer(root);
+    for stream in ["out", "err"] {
+        let mut bytes = format!("{stream}-marker").into_bytes();
+        bytes.resize(64 * 1024, b'.');
+        bytes.extend_from_slice(b"outside-bound");
+        fs::write(root.join(stream), bytes).unwrap();
+    }
+    // Force expiration only once both streams have been flushed. Keep a
+    // separate watchdog in case the disposable child fails to signal.
+    let ready = root.join("ready");
+    let watchdog = Instant::now() + Duration::from_secs(10);
+    let error = fixture_output_until(hidden(&checker.helper).arg("stall"), || {
+        ready.is_file() || Instant::now() >= watchdog
+    })
+    .unwrap_err();
+    assert!(
+        ready.is_file(),
+        "fixture did not finish writing its diagnostics"
+    );
+    let lock = fs::File::open(root.join("child-lock")).unwrap();
+    lock.try_lock().expect("timed-out fixture still running");
+    assert!(error.contains("owned updater fixture timed out"));
+    assert!(error.contains("stdout: out-marker"));
+    assert!(error.contains("stderr: err-marker"));
+    assert!(!error.contains("outside-bound"));
 }
 
 #[test]

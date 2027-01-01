@@ -333,7 +333,9 @@ jobs:
               '.github/scripts/*.mjs' .github/workflows/sonarqube.yml; then
             exit 0
           fi
-          node --test --experimental-test-coverage --test-coverage-include='.github/scripts/*evidence.mjs' \
+          # test-evidence.mjs is implementation code. Only *.test.mjs contains the tests.
+          node --test --experimental-test-coverage --test-coverage-exclude='.github/scripts/*.test.mjs' \
+            --test-coverage-include='.github/scripts/*evidence.mjs' \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=lcov --test-reporter-destination=.sonar/evidence.lcov \
             .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs

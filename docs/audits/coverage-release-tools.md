@@ -39,6 +39,16 @@ and Rust LCOV arguments. Their executable-line counts can differ from Node's.
 The routing test initially failed both cases requiring JavaScript and then
 passed with and without Rust.
 
+## Review follow-up
+
+The initial [Linux job](https://github.com/FlintChat/Flint/actions/runs/53140093629)
+at 06f35f7b completed both Python and JavaScript helper collection. After
+review, the Node command explicitly distinguishes the implementation file
+test-evidence.mjs from test modules ending in .test.mjs. On Windows,
+both Node 22.16.0 and 24.19.0 ran all 32 tests and reported 80/92 and 84/106
+lines in the two implementation files respectively. No test is skipped by
+this coverage flag. The final Linux run is required for verification.
+
 ## Summary
 
 Add 60 offline regression cases across Android release planning and transfer, DDNS recovery, Windows installer integrity, Arch packaging and coverage selection. Report the two JavaScript evidence helpers with Node LCOV when applicable. Exercise the existing scripts without publishing, contacting production or changing identity policy. Run affected suites during the existing CI helper collection and all offline suites on main. Keep the existing Test Evidence transfer checks.
@@ -68,6 +78,16 @@ Add 60 offline regression cases across Android release planning and transfer, DD
       "result": "PASS",
       "source": "self-reported",
       "artifact": "5 passing shell selection tests"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node --test --experimental-test-coverage --test-coverage-include='.github/scripts/*evidence.mjs' --test-coverage-exclude='.github/scripts/*.test.mjs' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=E:/Temp/flint-evidence-$version.lcov .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs",
+      "environment": "Node.js 22.16.0 and 24.19.0 after the explicit *.test.mjs rule",
+      "source": "self-reported",
+      "result": "PASS",
+      "artifact": "E:/Temp/flint-evidence-v22.16.0.lcov and flint-evidence-v24.19.0.lcov (both 32 passed, both modules present)"
     },
     {
       "platform": "Windows",

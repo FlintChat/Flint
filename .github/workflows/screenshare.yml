@@ -297,7 +297,6 @@ jobs:
           python -m pip install --disable-pip-version-check --no-input --only-binary=:all: 'coverage==7.18.1'
           # Keep the recorded unittest commands intact and measure their Python children.
           mkdir -p "$RUNNER_TEMP/screenshare-tools"
-          echo 'import coverage; coverage.process_startup()' > "$RUNNER_TEMP/screenshare-tools/sitecustomize.py"
           cat > "$RUNNER_TEMP/screenshare-tools/coverage.ini" <<'INI'
           [run]
           branch = true
@@ -311,13 +310,13 @@ jobs:
           INI
       - name: Packager policy
         env:
-          PYTHONPATH: ${{ runner.temp }}/screenshare-tools
+          ORBITCHAT_SOURCE_SHA: ${{ env.ANALYSIS_SHA }}
           COVERAGE_PROCESS_START: ${{ runner.temp }}/screenshare-tools/coverage.ini
           ORBITCHAT_EVIDENCE_SUITE: packager
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/packager.json -- python -m unittest discover -s screenshare/scripts -p test_package_runtime.py -v
       - name: Task runner and timing report regressions
         env:
-          PYTHONPATH: ${{ runner.temp }}/screenshare-tools
+          ORBITCHAT_SOURCE_SHA: ${{ env.ANALYSIS_SHA }}
           COVERAGE_PROCESS_START: ${{ runner.temp }}/screenshare-tools/coverage.ini
           ORBITCHAT_EVIDENCE_SUITE: task-workflow
         run: node .github/scripts/test-evidence.mjs run screenshare/artifacts/ci/task-workflow.json -- python -m unittest discover -s screenshare/scripts -p test_task_workflow.py -v

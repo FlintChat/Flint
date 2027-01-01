@@ -47,8 +47,7 @@ class ScreenShareToolCoverage(unittest.TestCase):
         entry = self.root / "parent.py"
         entry.write_text("import subprocess, sys\n"
                          "subprocess.run([sys.executable, sys.argv[1]], check=True)\n", encoding="utf-8")
-        env = dict(self.env, PYTHONPATH=str(self.root / "screenshare-tools"),
-                   COVERAGE_PROCESS_START=str(self.root / "screenshare-tools/coverage.ini"))
+        env = dict(self.env, COVERAGE_PROCESS_START=str(self.root / "screenshare-tools/coverage.ini"))
         for name in SCRIPTS:
             subprocess.run([sys.executable, str(entry), str(scripts / name)], cwd=self.root, env=env, check=True)
         export = step("screenshare.yml", "name: Export ScreenShare Python coverage")
@@ -89,7 +88,8 @@ class ScreenShareToolCoverage(unittest.TestCase):
             self.assertEqual(linux.count(command), 1)
             block = linux.split(command, 1)[0].rsplit("      - name:", 1)[1]
             self.assertIn("COVERAGE_PROCESS_START: ${{ runner.temp }}/screenshare-tools/coverage.ini", block)
-            self.assertIn("PYTHONPATH: ${{ runner.temp }}/screenshare-tools", block)
+            self.assertIn("ORBITCHAT_SOURCE_SHA: ${{ env.ANALYSIS_SHA }}", block)
+            self.assertNotIn("PYTHONPATH:", block)
             self.assertLess(linux.index(command), linux.index("name: Export ScreenShare Python coverage"))
         upload = linux.split("name: Export ScreenShare Python coverage", 1)[1].split("retention-days:", 1)[0]
         self.assertIn("sonar-coverage-screenshare-${{ github.run_id }}-${{ github.run_attempt }}", upload)

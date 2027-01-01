@@ -4,6 +4,8 @@ Run real disposable child processes to check owner callbacks, timeout cleanup, s
 
 The Windows process_output suite went from 2 to 11 passing tests. Matching library tests added 8 more passes. Focused process.rs counters increased from 64 to 239 hits out of 336. Combining matching unit and integration test line sets gives 232 to 285 previously measurable product lines, a net 53. These local line sets are not an overall Sonar result.
 
+First Linux support run failed while reading the newly spawned owner profile. The revised fixture requires the owned child to acknowledge an input byte sequence before checking its process environment. A bounded handshake replaces assumptions about scheduler timing. The production context check remains single-shot.
+
 ## Test Evidence
 
 ```json
@@ -51,6 +53,17 @@ The Windows process_output suite went from 2 to 11 passing tests. Matching libra
       "source": "self-reported",
       "artifact": "none before PR creation",
       "reason": "Linux runner required. See the attached PR checks for hosted results."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 test --workspace --exclude screenshare --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "Ubuntu 24.04 initial run on 1e364963",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53160971917/job/164621208583",
+      "reason": "Four Linux context cases passed. Live profile acquisition failed before the explicit readiness handshake was added."
     }
   ],
   "limitations": [

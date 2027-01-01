@@ -8,30 +8,42 @@ use orbitchat_update_core::pacman::{RestartContext, scoped_profile_directory};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Write;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
-const IMAGE: &str = "/usr/bin/sleep";
+const IMAGE: &str = "/usr/bin/cat";
 const API: &str = "https://fixture.invalid/api/v1/";
 
 struct Owner(Child);
 
 impl Owner {
     fn new(root: &Path, configure: impl FnOnce(&mut Command)) -> Self {
+        // The owner must have entered userspace before the single-shot
+        // /proc read. A successful spawn alone does not establish readiness.
+        let ready = root.join("owner-ready");
         let mut command = Command::new(IMAGE);
         command
-            .arg("30")
             .env_clear()
             .env("XDG_DATA_HOME", root)
             .env("ORBITCHAT_API_BASE_URL", API)
             .env("ORBITCHAT_PROFILE", "work")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdin(Stdio::piped())
+            .stdout(fs::File::create(&ready).unwrap())
             .stderr(Stdio::null());
         configure(&mut command);
-        Self(command.spawn().unwrap())
+        let mut owner = Self(command.spawn().unwrap());
+        owner.0.stdin.as_mut().unwrap().write_all(b"ready").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while fs::read(&ready).unwrap() != b"ready" {
+            assert!(owner.0.try_wait().unwrap().is_none(), "owner exited early");
+            assert!(Instant::now() < deadline, "owner readiness timeout");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        owner
     }
 
     fn capture(&self, directory: &Path) -> orbitchat_update_core::Result<RestartContext> {
@@ -133,9 +145,10 @@ fn capture_rejects_another_account_or_executable_before_reading_session_values()
         .err()
         .unwrap();
     assert_eq!(err.message, "Invoking process belongs to another user");
-    let err = capture_context_for_image(pid, uid(), "work", &dir, Path::new("/usr/bin/cat"), None)
-        .err()
-        .unwrap();
+    let err =
+        capture_context_for_image(pid, uid(), "work", &dir, Path::new("/usr/bin/sleep"), None)
+            .err()
+            .unwrap();
     assert_eq!(
         err.message,
         "Restart context does not belong to invoking app"

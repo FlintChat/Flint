@@ -128,20 +128,59 @@ fn failed_ring_launch_prevents_volume_retries_but_later_calls_still_play() {
 
 #[test]
 fn completed_ring_repeats_until_stopped_then_end_sound_starts() {
+    const CHILD: &str = "FLINT_TEST_WAIT_FOR_RING_STOP";
+    if std::env::var_os(CHILD).is_some() {
+        // Keep a pipe open until this disposable process is stopped by the worker.
+        use std::io::Write;
+        println!("ring-child-ready");
+        std::io::stdout().flush().unwrap();
+        std::thread::sleep(Duration::from_secs(30));
+        return;
+    }
     let app = window();
     let (send, events) = mpsc::channel();
-    let mut first = true;
+    let (ready, started) = mpsc::channel();
+    let (done, ended) = mpsc::channel();
+    let mut launches = 0;
     let runtime = setup_with_player(&app, settings::defaults(), move |path, _| {
+        launches += 1;
         send.send(path.to_owned()).unwrap();
-        let launch = silent_child(!first);
-        first = false;
-        launch
+        if launches != 2 {
+            return silent_child(false);
+        }
+        let mut child = std::process::Command::new(std::env::current_exe()?)
+            .args(["--exact", "call_sounds::callback_tests::completed_ring_repeats_until_stopped_then_end_sound_starts", "--nocapture"])
+            .env(CHILD,"1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let stdout = child.stdout.take().unwrap();
+        let ready = ready.clone();
+        let done = done.clone();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stdout).lines() {
+                if line.unwrap().contains("ring-child-ready") {
+                    let _ = ready.send(());
+                }
+            }
+            let _ = done.send(());
+        });
+        Ok(child)
     });
     app.invoke_call_sound(1);
     let original = events.recv_timeout(WAIT).unwrap();
     assert!(original.ends_with("ring.mp3"));
     assert_eq!(events.recv_timeout(WAIT).unwrap(), original);
+    started
+        .recv_timeout(WAIT)
+        .expect("second ring must be running");
+    assert!(matches!(ended.try_recv(), Err(mpsc::TryRecvError::Empty)));
     app.invoke_call_sound(0);
+    ended
+        .recv_timeout(WAIT)
+        .expect("stop must terminate the second ring before the next sound");
     app.invoke_call_sound(2);
     assert!(events.recv_timeout(WAIT).unwrap().ends_with("callend.mp3"));
     drop(runtime);

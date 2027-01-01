@@ -53,6 +53,17 @@ case, with zero failures. Windows compiled the Unix-only preview target
 without running Unix callbacks. That path needs Linux CI.
 The published CI result must be checked at the head SHA.
 
+## Ring stop assertion
+
+Review identified that starting the end sound could mask a missing stop.
+The second ring now uses an isolated child process. The test waits for its
+readiness signal, requests stop, then checks that the child's pipe reaches
+EOF before requesting the next sound. All ten callback test executions
+passed in the binary and the Windows call-sounds preview. A controlled
+mutation that ignored event zero failed at the stop deadline with exit
+101. After restoring the source, the same test exited 0 and the production
+file matched HEAD. No asset was played.
+
 ## Summary
 
 Add 31 tests for verified upload previews, metadata and body integrity, cancellation, updater CLI recovery and PCM delivery. Isolate audio transport using FFmpeg pipes and synthetic silence. Keep production players, update trust checks and CLI exit behavior. No workflow or analyzer changes.
@@ -78,10 +89,30 @@ Add 31 tests for verified upload previews, metadata and body integrity, cancella
       "kind": "automated",
       "area": "integration",
       "command": "cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml -p screenshare --features synthetic-media-tests --lib --bin screenshare --example app-sounds-preview --example call-sounds-preview --lcov --output-path E:/Temp/flint-audio05-final.lcov -- audio_playback:: call_sounds::callback_tests preview_integrity",
-      "environment": "Windows, Rust 1.98.0, final test sources",
+      "environment": "Windows, Rust 1.98.0, audio and transfer sources before the final ring-stop review",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "E:/Temp/flint-audio05-final.lcov (30 passing executions, one pre-existing ignored)"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "source": "self-reported",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --bin screenshare --example app-sounds-preview --example call-sounds-preview -- call_sounds::callback_tests",
+      "artifact": "E:/Temp/flint-ring459.log (5 binary + 5 example executions passed)",
+      "environment": "Rust 1.98.0, owned child process, dummy SDL drivers after ring-stop review",
+      "result": "PASS"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "source": "self-reported",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --example call-sounds-preview -- call_sounds::callback_tests::completed_ring_repeats_until_stopped_then_end_sound_starts --exact",
+      "artifact": "E:/Temp/flint-stop-restored.log (one passed after controlled mutation failed as expected)",
+      "environment": "Rust 1.98.0, owned child process, dummy SDL drivers after ring-stop review",
+      "result": "PASS"
     },
     {
       "platform": "Windows",

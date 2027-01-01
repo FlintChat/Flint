@@ -299,14 +299,17 @@ fn protocol_writer(root: &Path) -> NativeChecker {
         r#"
 use std::{env,fs,io::{Read,Write}};
 fn main() {
-    assert_eq!(std::io::stdin().read(&mut [0]).unwrap(),0);
     let args:Vec<_>=env::args_os().skip(1).collect();
     let exe=env::current_exe().unwrap();
     let root=exe.parent().unwrap();
+    let mut actions = fs::OpenOptions::new().create(true).append(true)
+        .open(root.join("actions.log")).unwrap();
+    writeln!(actions, "{}", args.first().and_then(|a| a.to_str()).unwrap_or("invalid")).unwrap();
+    drop(actions);
+    assert_eq!(std::io::stdin().read(&mut [0]).unwrap(),0);
     if args[0]=="download" || args[0]=="check" {
         assert_eq!(args[1],root.join("store").as_os_str());
         assert_eq!(args[2],"1.0.0");
-        fs::write(root.join("last-action"),args[0].to_str().unwrap()).unwrap();
     }
     std::io::stdout().write_all(&fs::read(root.join("out")).unwrap()).unwrap();
     std::io::stderr().write_all(&fs::read(root.join("err")).unwrap()).unwrap();
@@ -425,14 +428,15 @@ fn linux_recheck_reuses_stage_then_clears_it_on_revocation_or_unmanaged_path() {
     let checker = protocol_writer(root);
     let id = uuid::Uuid::from_u128(11);
     let rollback = uuid::Uuid::from_u128(12);
-    let check = |reply: serde_json::Value, action: &str| {
+    let actions = || fs::read_to_string(root.join("actions.log")).unwrap();
+    let mut expected = String::new();
+    let mut check = |reply: serde_json::Value, action: &str| {
         fs::write(root.join("out"), serde_json::to_vec(&reply).unwrap()).unwrap();
         fs::write(root.join("err"), b"").unwrap();
         let result = checker.check("1.0.0").unwrap();
-        assert_eq!(
-            fs::read_to_string(root.join("last-action")).unwrap(),
-            action
-        );
+        expected.push_str(action);
+        expected.push('\n');
+        assert_eq!(actions(), expected);
         result
     };
     let downloaded =
@@ -457,6 +461,7 @@ fn linux_recheck_reuses_stage_then_clears_it_on_revocation_or_unmanaged_path() {
         CheckResult::Available("2.0.0".into())
     );
     // A scratch path cannot be elevated; the stage is consumed even on error.
+    let before_install = actions();
     let denied = checker
         .install(&|| panic!("must not ask for restart"))
         .unwrap_err();
@@ -466,7 +471,8 @@ fn linux_recheck_reuses_stage_then_clears_it_on_revocation_or_unmanaged_path() {
     );
     assert!(checker.stage.lock().unwrap().is_none());
     assert_eq!(
-        fs::read_to_string(root.join("last-action")).unwrap(),
-        "download"
+        actions(),
+        before_install,
+        "denial must not invoke the helper"
     );
 }

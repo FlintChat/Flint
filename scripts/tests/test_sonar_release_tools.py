@@ -90,3 +90,40 @@ python3() { echo "$*"; }
                 self.assertTrue(all(Path(path).is_file() for path in paths))
                 self.assertIn("screenshare/scripts/installer-sign-callback.py", paths)
                 self.assertIn("screenshare/android/scripts/transfer-update.py", paths)
+
+    def test_scanner_keeps_evidence_and_native_lcov_independent(self):
+        workflow = Path(".github/workflows/sonarqube.yml").read_text(encoding="utf-8")
+        step = (
+            workflow.split("id: scanner-args", 1)[1]
+            .split("run: |", 1)[1]
+            .split("          changed_cpp=", 1)[0]
+        )
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / ".sonar"
+            folder.mkdir()
+            for native, evidence in ((False, True), (True, True), (True, False)):
+                with self.subTest(native=native, evidence=evidence):
+                    for name, needed in (
+                        ("rust-coverage.lcov", native),
+                        ("evidence.lcov", evidence),
+                    ):
+                        file = folder / name
+                        file.unlink(missing_ok=True)
+                        if needed:
+                            file.touch()
+                    output = subprocess.check_output(
+                        [
+                            shutil.which("bash"),
+                            "-c",
+                            "set -eu\n" + textwrap.dedent(step) + '\necho "$extra"',
+                        ],
+                        cwd=work,
+                        text=True,
+                    ).split()
+                    self.assertEqual(
+                        "-Dsonar.javascript.lcov.reportPaths=.sonar/evidence.lcov" in output,
+                        evidence,
+                    )
+                    self.assertEqual(
+                        "-Dsonar.rust.lcov.reportPaths=.sonar/rust-coverage.lcov" in output, native
+                    )

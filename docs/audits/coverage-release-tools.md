@@ -20,16 +20,28 @@ it contributes to the scanner run when the transfer implementation changes.
   probe using an empty pwd import namespace. One pre-existing privileged
   activation case stayed skipped. The new cases check exact bytes, pinned
   package identity, immutable rollback, readback, short inputs and cleanup.
-* Four tests exercise the shell's selection logic for unaffected, changed,
+* Five tests exercise the shell's selection logic for unaffected, changed,
   full and manual runs. The subprocess boundary uses a temporary working
   directory. These tests inspect routing and do not supply coverage hits
   to the scanner.
 
 The local measurements do not establish the hosted or post-merge result.
 
+## JavaScript and native coverage
+
+Sonar reported 0/133 executable lines for the two evidence modules before
+this change. The existing 32 Node tests run under the built-in coverage
+reporter for main and relevant pull requests. Windows Node 24.19.0 measured
+164/198 lines and 75/88 branches. The Linux runner must produce a separate
+LCOV record for each source module. Test files are outside the application
+report. The scanner passes distinct [JavaScript LCOV](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/test-coverage/javascript-typescript-test-coverage)
+and Rust LCOV arguments. Their executable-line counts can differ from Node's.
+The routing test initially failed both cases requiring JavaScript and then
+passed with and without Rust.
+
 ## Summary
 
-Add 59 offline regression cases across Android release planning and transfer, DDNS recovery, Windows installer integrity, Arch packaging and coverage selection. Exercise the existing scripts without publishing, contacting production or changing identity policy. Run affected suites during the existing CI helper collection and all offline suites on main. Keep the existing Test Evidence transfer checks.
+Add 60 offline regression cases across Android release planning and transfer, DDNS recovery, Windows installer integrity, Arch packaging and coverage selection. Report the two JavaScript evidence helpers with Node LCOV when applicable. Exercise the existing scripts without publishing, contacting production or changing identity policy. Run affected suites during the existing CI helper collection and all offline suites on main. Keep the existing Test Evidence transfer checks.
 
 ## Test Evidence
 
@@ -55,7 +67,17 @@ Add 59 offline regression cases across Android release planning and transfer, DD
       "environment": "Python 3.13, Git Bash ahead of WSL on PATH",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "4 passing shell selection tests"
+      "artifact": "5 passing shell selection tests"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "node --test --experimental-test-coverage --test-coverage-include='.github/scripts/*evidence.mjs' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=E:/Temp/flint-evidence.lcov .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs",
+      "environment": "Node.js 24.19.0, local LCOV",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "E:/Temp/flint-evidence.lcov (32 passed, 164/198 lines)"
     },
     {
       "platform": "Windows",

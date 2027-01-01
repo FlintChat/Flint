@@ -325,6 +325,22 @@ jobs:
           python3 -m coverage xml --include="$(IFS=,; echo "${sources[*]}")" -o .sonar/ci-python-coverage.xml
           test -s .sonar/ci-python-coverage.xml
 
+      - name: Measure JavaScript evidence helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet "${BASE_SHA}...${ANALYSIS_SHA}" -- \
+              '.github/scripts/*.mjs' .github/workflows/sonarqube.yml; then
+            exit 0
+          fi
+          node --test --experimental-test-coverage --test-coverage-include='.github/scripts/*evidence.mjs' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination=.sonar/evidence.lcov \
+            .github/scripts/test-evidence.test.mjs .github/scripts/verify-machine-evidence.test.mjs
+          for script in test-evidence verify-machine-evidence; do
+            grep -Fxq "SF:.github/scripts/${script}.mjs" .sonar/evidence.lcov
+          done
+
       - name: Require complete exact-SHA coverage set
         env:
           BACKEND_REQUIRED: ${{ steps.coverage-scope.outputs.backend_required }}
@@ -378,6 +394,9 @@ jobs:
           fi
           if [ -f .sonar/rust-coverage.lcov ]; then
             extra="${extra} -Dsonar.rust.lcov.reportPaths=.sonar/rust-coverage.lcov"
+          fi
+          if [ -f .sonar/evidence.lcov ]; then
+            extra="${extra} -Dsonar.javascript.lcov.reportPaths=.sonar/evidence.lcov"
           fi
           changed_cpp=false
           valid_base=false

@@ -2327,3 +2327,7 @@ mod restoration_tests {
         server.abort();
     }
 }
+
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../../tests/support/network_recovery.rs"]
+mod recovery_tests;

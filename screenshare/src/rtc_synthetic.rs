@@ -4,17 +4,67 @@ use super::*;
 use libwebrtc::audio_source::{native::NativeAudioSource, AudioSourceOptions, RtcAudioSource};
 use std::borrow::Cow;
 
+fn validate_loopback(url: &str, disposable: bool) -> Result<(), String> {
+    if !disposable {
+        return Err("Explicit disposable synthetic mode is required.".into());
+    }
+    let parsed = url::Url::parse(url).map_err(|_| "Invalid synthetic media origin")?;
+    if parsed.scheme() != "ws"
+        || !matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+    {
+        return Err("Synthetic media signaling must use owned loopback services.".into());
+    }
+    Ok(())
+}
+
+fn validate_device_fixture(url: &str, token: &str, disposable: bool) -> Result<(), String> {
+    use base64::Engine;
+    if !disposable || token.len() > 4096 {
+        return Err("Disposable device acceptance is required.".into());
+    }
+    let parsed = url::Url::parse(url).map_err(|_| "Invalid fixture origin")?;
+    if parsed.scheme() != "wss"
+        || parsed.host_str() != Some("ghostdrive.zapto.org")
+        || parsed.port() != Some(9447)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+    {
+        return Err("Untrusted device fixture origin.".into());
+    }
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(token.split('.').nth(1).ok_or("Invalid fixture grant")?)
+        .map_err(|_| "Invalid fixture grant")?;
+    let claims: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid fixture claims")?;
+    let is_fixture = |value: &serde_json::Value| {
+        value.as_str().is_some_and(|s| s.starts_with("flint-device-"))
+    };
+    if !is_fixture(&claims["video"]["room"]) || !is_fixture(&claims["sub"]) {
+        return Err("Only owned disposable participants are allowed.".into());
+    }
+    Ok(())
+}
+
+fn tone_frame(position: u64, hz: u32) -> libwebrtc::audio_frame::AudioFrame<'static> {
+    let data = (0..480)
+        .map(|offset| {
+            (((position + offset) as f64 * hz as f64 * std::f64::consts::TAU / 48_000.0)
+                .sin()
+                * 5000.0) as i16
+        })
+        .collect();
+    libwebrtc::audio_frame::AudioFrame {
+        data: Cow::Owned(data),
+        sample_rate: 48_000,
+        num_channels: 1,
+        samples_per_channel: 480,
+    }
+}
+
 impl Rtc {
     pub async fn connect_synthetic(url: &str, token: &str) -> Result<Arc<Self>, String> {
-        if std::env::var("SCREENSHARE_TEST_DISPOSABLE").as_deref() != Ok("1") {
-            return Err("Explicit disposable synthetic mode is required.".into());
-        }
-        let parsed = url::Url::parse(url).map_err(|_| "Invalid synthetic media origin")?;
-        if parsed.scheme() != "ws"
-            || !matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-        {
-            return Err("Synthetic media signaling must use owned loopback services.".into());
-        }
+        validate_loopback(url, std::env::var("SCREENSHARE_TEST_DISPOSABLE").as_deref() == Ok("1"))?;
         Self::connect_internal(
             url,
             token,
@@ -31,13 +81,7 @@ impl Rtc {
 
     /// Device acceptance only: fixed trusted SFU and a disposable scoped room.
     pub async fn connect_device_fixture(url:&str,token:&str)->Result<Arc<Self>,String> {
-        use base64::Engine;
-        if std::env::var("SCREENSHARE_TEST_DISPOSABLE").as_deref()!=Ok("1") || token.len()>4096 {return Err("Disposable device acceptance is required.".into());}
-        let parsed=url::Url::parse(url).map_err(|_|"Invalid fixture origin")?;
-        if parsed.scheme()!="wss" || parsed.host_str()!=Some("ghostdrive.zapto.org") || parsed.port()!=Some(9447) || !parsed.username().is_empty() || parsed.password().is_some() || parsed.query().is_some(){return Err("Untrusted device fixture origin.".into());}
-        let bytes=base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(token.split('.').nth(1).ok_or("Invalid fixture grant")?).map_err(|_|"Invalid fixture grant")?;
-        let claims:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid fixture claims")?;
-        if !claims["video"]["room"].as_str().is_some_and(|s|s.starts_with("flint-device-")) || !claims["sub"].as_str().is_some_and(|s|s.starts_with("flint-device-")){return Err("Only owned disposable participants are allowed.".into());}
+        validate_device_fixture(url, token, std::env::var("SCREENSHARE_TEST_DISPOSABLE").as_deref() == Ok("1"))?;
         Self::connect_internal(url,token,false,"",128_000,100.0,CancellationToken::new(),std::env::var("SCREENSHARE_TEST_REAL_PLAYOUT").as_deref()!=Ok("1"),false).await
     }
 
@@ -101,21 +145,8 @@ impl Rtc {
             let mut position = 0u64;
             loop {
                 tokio::select! {biased;_=stop.cancelled()=>break,_=timer.tick()=>{}}
-                let data = (0..480)
-                    .map(|offset| {
-                        (((position + offset) as f64 * hz as f64 * std::f64::consts::TAU
-                            / 48_000.0)
-                            .sin()
-                            * 5000.0) as i16
-                    })
-                    .collect();
+                let frame = tone_frame(position, hz);
                 position = position.wrapping_add(480);
-                let frame = libwebrtc::audio_frame::AudioFrame {
-                    data: Cow::Owned(data),
-                    sample_rate: 48_000,
-                    num_channels: 1,
-                    samples_per_channel: 480,
-                };
                 let result = tokio::select! {biased;_=stop.cancelled()=>break,r=source.capture_frame(&frame)=>r};
                 if result.is_err() {
                     break;
@@ -143,7 +174,7 @@ impl Rtc {
 impl Rtc {
     /// Screen-only device acceptance, no desktop/camera capture.
     pub async fn publish_device_color_video(self: &Arc<Self>) -> Result<(), String> {
-        let width=1280u32;let height=720u32;
+        let (width, height) = VIDEO_SIZE;
         let source=NativeVideoSource::new(VideoResolution{width,height},true);
         let track=LocalVideoTrack::create_video_track("device-color-check",RtcVideoSource::Native(source.clone()));
         self.room.local_participant().publish_track(LocalTrack::Video(track),
@@ -152,10 +183,7 @@ impl Rtc {
         tokio::spawn(async move {
             let mut timer=tokio::time::interval(Duration::from_micros(16667));
             timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            let colors=[(81u8,90u8,240u8),(145,54,34),(41,240,110),(126,128,128)];
-            let mut y_template=vec![0; (width*height) as usize];let mut u_template=vec![0; (width*height/4) as usize];let mut v_template=u_template.clone();
-            for row in 0..height as usize {for x in 0..width as usize {y_template[row*width as usize+x]=colors[x/(width as usize/4)].0;}}
-            for row in 0..height as usize/2 {for x in 0..width as usize/2 {let c=colors[x/(width as usize/8)];u_template[row*width as usize/2+x]=c.1;v_template[row*width as usize/2+x]=c.2;}}
+            let (y_template, u_template, v_template) = color_bars();
             loop {
                 tokio::select!{_=stop.cancelled()=>break,_=timer.tick()=>{}}
                 let mut buffer=I420Buffer::new(width,height);
@@ -169,3 +197,30 @@ impl Rtc {
         Ok(())
     }
 }
+
+const VIDEO_SIZE: (u32, u32) = (1280, 720);
+
+fn color_bars() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let (width, height) = VIDEO_SIZE;
+    let colors = [(81u8, 90u8, 240u8), (145, 54, 34), (41, 240, 110), (126, 128, 128)];
+    let mut y = vec![0; (width * height) as usize];
+    let mut u = vec![0; (width * height / 4) as usize];
+    let mut v = u.clone();
+    for row in 0..height as usize {
+        for x in 0..width as usize {
+            y[row * width as usize + x] = colors[x / (width as usize / 4)].0;
+        }
+    }
+    for row in 0..height as usize / 2 {
+        for x in 0..width as usize / 2 {
+            let color = colors[x / (width as usize / 8)];
+            u[row * width as usize / 2 + x] = color.1;
+            v[row * width as usize / 2 + x] = color.2;
+        }
+    }
+    (y, u, v)
+}
+
+#[cfg(test)]
+#[path = "../tests/support/rtc_fixtures.rs"]
+mod tests;

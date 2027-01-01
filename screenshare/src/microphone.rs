@@ -454,7 +454,10 @@ mod tests {
         assert_eq!(pcm, [0; 5]);
     }
     #[tokio::test]
-    #[ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"]
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "synthetic-media-tests")),
+        ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+    )]
     async fn synthetic_capture_applies_live_gain_and_mute() {
         use futures_util::StreamExt;
         use libwebrtc::audio_source::RtcAudioSource;
@@ -537,7 +540,10 @@ mod tests {
         stop.cancel();
     }
     #[tokio::test]
-    #[ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"]
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "synthetic-media-tests")),
+        ignore = "Requires FFmpeg; synthetic PCM only, no microphone or playback device"
+    )]
     async fn saved_gain_applies_to_the_first_captured_samples() {
         use futures_util::StreamExt;
         use libwebrtc::{

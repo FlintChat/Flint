@@ -299,7 +299,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "Requires FFplay and SDL dummy output; generated stereo PCM only"]
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "synthetic-media-tests")),
+        ignore = "Requires FFplay and SDL dummy output; generated stereo PCM only"
+    )]
     async fn windows_player_command_accepts_stereo_without_host_audio() {
         use tokio::io::AsyncWriteExt;
         assert_eq!(std::env::var("SDL_AUDIODRIVER").as_deref(), Ok("dummy"));
@@ -314,6 +317,10 @@ mod tests {
         let mut pcm = Vec::new();
         scale_pcm(&samples, 0.25, &mut pcm);
         let mut command = ffplay_command();
+        // Keep the child isolated even if the caller changes its audio or video backend.
+        command
+            .env("SDL_AUDIODRIVER", "dummy")
+            .env("SDL_VIDEODRIVER", "dummy");
         command.stderr(std::process::Stdio::piped());
         let mut child = command.spawn().unwrap();
         child.stdin.take().unwrap().write_all(&pcm).await.unwrap();

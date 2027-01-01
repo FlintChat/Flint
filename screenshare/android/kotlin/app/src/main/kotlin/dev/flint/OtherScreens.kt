@@ -306,6 +306,16 @@ private fun PanelHeading(title: String, description: String) {
     Text(description, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+internal fun messageAlertStatus(
+    allowed: Boolean, importance: Int, background: Boolean, connected: Boolean, serviceAllowed: Boolean
+): String = when {
+    !allowed -> "Allow notifications in Android to receive message alerts."
+    importance == android.app.NotificationManager.IMPORTANCE_NONE -> "Message notifications are blocked in Android."
+    !background -> "Message alerts are off while Flint is in the background."
+    connected && serviceAllowed -> "Flint keeps chat connected while minimized and shows a silent status notification."
+    else -> "Android may delay alerts while Flint sleeps. Periodic checks can recover unread messages."
+}
+
 private fun openAlertSettings(context: android.content.Context, channel: String?) {
     val intent = android.content.Intent(if (channel != null)
         android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
@@ -356,13 +366,7 @@ private fun MessageAlerts(model: FlintModel) {
                     background = it
                 })
             }
-            Text(when {
-                !allowed -> "Allow notifications in Android to receive message alerts."
-                importance == android.app.NotificationManager.IMPORTANCE_NONE -> "Message notifications are blocked in Android."
-                !background -> "Message alerts are off while Flint is in the background."
-                connected && serviceAllowed -> "Flint keeps chat connected while minimized and shows a silent status notification."
-                else -> "Android may delay alerts while Flint sleeps. Periodic checks can recover unread messages."
-            }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            Text(messageAlertStatus(allowed, importance, background, connected, serviceAllowed), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             if (allowed && importance in 1 until android.app.NotificationManager.IMPORTANCE_HIGH) {
                 Text("For banners, enable pop-up alerts for Messages in Android.", fontSize = 13.sp)
             }
@@ -660,10 +664,7 @@ internal fun ProfileScreen(state: FlintState, model: FlintModel) {
             OutlinedTextField(name, { if (it.length <= 64) name = it }, Modifier.fillMaxWidth(), singleLine = true,
                 leadingIcon = { FlintIcon(R.drawable.flint_user, modifier = Modifier.size(22.dp)) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-            val colorsValid = listOf(primary, secondary).all { it.isBlank() || parseAccent(it) != null }
-            val changed = name.trim() != user.name || status != user.status || visibility != user.visibility ||
-                style != user.pillStyle || primary != user.accent || secondary != user.secondary
-            ProfileButton("Save", enabled = colorsValid && name.isNotBlank() && changed) {
+            ProfileButton("Save", enabled = user.canSaveProfile(name, status, visibility, style, primary, secondary)) {
                 model.updateProfile(name, status, visibility, style, primary, secondary)
             }
         }
@@ -672,7 +673,7 @@ internal fun ProfileScreen(state: FlintState, model: FlintModel) {
     if (editColors) {
         var draftPrimary by remember { mutableStateOf(primary) }
         var draftSecondary by remember { mutableStateOf(secondary) }
-        val valid = listOf(draftPrimary, draftSecondary).all { it.isBlank() || parseAccent(it) != null }
+        val valid = validProfileColors(draftPrimary, draftSecondary)
         AlertDialog(onDismissRequest = { editColors = false }, title = { Text("Profile colors") }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Choose colors for your profile pill.", color = colors.onSurfaceVariant)
@@ -711,7 +712,19 @@ private fun ProfileButton(label: String, enabled: Boolean = true, click: () -> U
     }
 }
 
-private fun parseAccent(value: String): Color? {
+internal fun Person.canSaveProfile(
+    name: String, status: String, visibility: String, style: Int, primary: String, secondary: String
+): Boolean {
+    val colorsValid = validProfileColors(primary, secondary)
+    val changed = name.trim() != this.name || status != this.status || visibility != this.visibility ||
+        style != pillStyle || primary != accent || secondary != this.secondary
+    return colorsValid && name.isNotBlank() && changed
+}
+
+private fun validProfileColors(primary: String, secondary: String) =
+    listOf(primary, secondary).all { it.isBlank() || parseAccent(it) != null }
+
+internal fun parseAccent(value: String): Color? {
     if (value.length != 7 || value.first() != '#') return null
     return value.substring(1).toIntOrNull(16)?.let { Color(it or 0xff000000.toInt()) }
 }

@@ -36,9 +36,17 @@ pub fn setup_with_preferences(
     app: &crate::AppWindow,
     preferences: settings::Preferences,
 ) -> Runtime {
+    setup_with_player(app, preferences, play)
+}
+
+fn setup_with_player(
+    app: &crate::AppWindow,
+    preferences: settings::Preferences,
+    play: impl FnMut(&Path, f32) -> std::io::Result<Child> + Send + 'static,
+) -> Runtime {
     let (sender, receiver) = mpsc::channel();
     let worker = std::thread::spawn(move || {
-        if let Err(error) = run(receiver, preferences) {
+        if let Err(error) = run(receiver, preferences, play) {
             eprintln!("Call sounds could not play (ffplay required): {error}");
         }
     });
@@ -78,7 +86,11 @@ fn play(path: &Path, volume: f32) -> std::io::Result<Child> {
         .stderr(Stdio::null())
         .spawn()
 }
-fn run(receiver: mpsc::Receiver<Event>, preferences: settings::Preferences) -> std::io::Result<()> {
+fn run(
+    receiver: mpsc::Receiver<Event>,
+    preferences: settings::Preferences,
+    mut play: impl FnMut(&Path, f32) -> std::io::Result<Child>,
+) -> std::io::Result<()> {
     // create_dir gives this worker exclusive ownership; never overwrite another
     // process's files or follow a pre-existing temporary path.
     let stamp = std::time::SystemTime::now()
@@ -166,3 +178,7 @@ fn run(receiver: mpsc::Receiver<Event>, preferences: settings::Preferences) -> s
     let _ = std::fs::remove_dir_all(folder);
     result
 }
+
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/call_sound_callbacks.rs"]
+mod callback_tests;

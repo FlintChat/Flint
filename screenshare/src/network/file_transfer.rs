@@ -553,6 +553,10 @@ pub(super) fn transfer_error(path: &str, code: &str) -> Option<&'static str> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/support/preview_integrity.rs"]
+mod preview_integrity;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

@@ -4018,6 +4018,9 @@ fn commit_audio_settings(
     Ok(())
 }
 #[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/backend_history.rs"]
+mod history_tests;
+#[cfg(all(test, not(target_os = "android")))]
 #[path = "backend/android_attachment_tests.rs"]
 mod android_attachment_tests;
 #[cfg(test)]

@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
@@ -17,10 +18,13 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.*
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -88,9 +92,14 @@ class FlintModelRecoveryTest {
         try {
             val factory = viewModelFactory { initializer { FlintModel(app, state, api) } }
             val model = ViewModelProvider.create(store, factory)[FlintModel::class]
-            test(model)
+            val lifetime = model.viewModelScope.coroutineContext.job
+            try {
+                test(model)
+            } finally {
+                store.clear()
+                lifetime.join()
+            }
         } finally {
-            store.clear()
             MessageChecks.visibility(false)
             Dispatchers.resetMain()
         }
@@ -410,7 +419,12 @@ class FlintModelRecoveryTest {
 
     @Test fun rejectedVoiceDraftNeverStartsRecordingAndKeepsTheEdit() =
         session(initial.copy(draft = Draft("correction", editing = "message"))) { model ->
-            model.recordVoice(kotlinx.coroutines.CompletableDeferred(false)) { fail("unexpected recording") }
+            // captureVoice reads this before creating any file or opening an audio input.
+            val finish = object : Deferred<Boolean> by CompletableDeferred<Boolean>() {
+                override val isCompleted: Boolean
+                    get() = throw AssertionError("Voice capture was attempted while editing")
+            }
+            model.recordVoice(finish) { fail("unexpected recording") }
             assertEquals("message", model.state.value.draft.editing)
             assertEquals("correction", model.state.value.draft.text)
             assertEquals("", model.state.value.notice)
@@ -422,13 +436,16 @@ class FlintModelRecoveryTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             // Read only initial state, before the queued session restore can run.
-            fun launch(): FlintState {
+            suspend fun launch(): FlintState {
                 val owner = ViewModelStore()
+                val factory = viewModelFactory { initializer { FlintModel(app) } }
+                val model = ViewModelProvider.create(owner, factory)[FlintModel::class]
+                val lifetime = model.viewModelScope.coroutineContext.job
                 return try {
-                    val factory = viewModelFactory { initializer { FlintModel(app) } }
-                    ViewModelProvider.create(owner, factory)[FlintModel::class].state.value
+                    model.state.value
                 } finally {
                     owner.clear()
+                    lifetime.join()
                 }
             }
             val fresh = launch()

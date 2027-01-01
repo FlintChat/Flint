@@ -40,6 +40,12 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         all_reports = {"backend", "android", "screenshare"}
         cases = [
             ("pull_request", ["screenshare/android/kotlin/app/src/main/Chat.kt"], {"android", "screenshare"}),
+            ("pull_request", ["screenshare/android/src/lib.rs"], {"screenshare"}),
+            ("pull_request", ["screenshare/ui/app.slint"], {"screenshare"}),
+            ("pull_request", ["gradle/wrapper/gradle-wrapper.properties"], {"android"}),
+            ("pull_request", ["screenshare/update-helper/src/main.rs"], {"screenshare"}),
+            ("pull_request", ["contracts/openapi.yaml"], {"backend"}),
+            ("pull_request", ["server/src/api.py", "screenshare/src/chat.rs"], {"backend", "screenshare"}),
             ("pull_request", ["screenshare/src/chat.rs"], {"screenshare"}),
             ("pull_request", ["server/src/api.py"], {"backend"}),
             ("pull_request", ["screenshare/tests/native_file_drop.cpp"], {"screenshare"}),

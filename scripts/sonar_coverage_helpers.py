@@ -8,6 +8,55 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
+def validate_backend_audit(report: Path, root: Path) -> None:
+    """Require one repo-relative record per audit module, including unexecuted ones."""
+    directory = root / "server/scripts/backend_audit"
+    expected = {
+        source.relative_to(root).as_posix()
+        for source in directory.glob("*.py")
+        if not source.name.startswith("test_")
+    }
+    _validate_records(ET.parse(report), root, expected)
+
+
+def normalize_migrations(report: Path, root: Path) -> None:
+    """Map the isolated /app migration tree onto tracked server/ paths."""
+    tree = ET.parse(report)
+    expected = {
+        source.relative_to(root).as_posix()
+        for source in (root / "server/migrations").rglob("*.py")
+    }
+    for entry in tree.findall("./packages/package/classes/class"):
+        entry.set("filename", "server/" + entry.get("filename", ""))
+    _validate_records(tree, root, expected)
+    for source in tree.findall("./sources/source"):
+        source.text = "."
+    tree.write(report, encoding="utf-8", xml_declaration=True)
+
+
+def _validate_records(tree: ET.ElementTree, root: Path, expected: set[str]) -> None:
+    classes = tree.findall("./packages/package/classes/class")
+    names = [entry.get("filename") for entry in classes]
+    if not expected or set(names) != expected or len(names) != len(expected):
+        raise ValueError("Backend coverage source set is incomplete, duplicated or misaligned")
+    executed = False
+    for entry in classes:
+        filename = entry.attrib["filename"]
+        size = len((root / filename).read_bytes().splitlines())
+        seen = set()
+        for line in entry.findall("./lines/line"):
+            number = int(line.get("number", "0"))
+            hits = int(line.get("hits", "-1"))
+            if not 1 <= number <= size or number in seen or hits < 0:
+                raise ValueError(f"Invalid coverage record for {filename} at line {number}")
+            seen.add(number)
+            executed |= hits > 0
+        if not seen:
+            raise ValueError(f"Missing coverage lines for {filename}")
+    if not executed:
+        raise ValueError("Backend coverage contains no executed lines")
+
+
 def filter_compile_commands(entries: list[dict]) -> list[dict]:
     """Keep compiler-driver entries and normalize them for Sonar's compiler probe."""
     filtered = []

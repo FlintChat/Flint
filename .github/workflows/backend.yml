@@ -89,7 +89,19 @@ jobs:
           uv run ruff format --check --no-cache .
           uv run ruff check --no-cache .
           uv run pyright
-          uv run python -m unittest discover -s scripts/backend_audit
+
+      - name: Test backend audit tools with coverage
+        working-directory: .
+        run: |
+          # Run once from the repository root so Cobertura paths match the scanner.
+          # The application pytest job retains its separate 90% threshold.
+          export COVERAGE_RCFILE="${GITHUB_WORKSPACE}/server/scripts/backend_audit/coverage.ini"
+          export COVERAGE_FILE="${RUNNER_TEMP}/backend-audit.coverage"
+          uv run --project server --no-sync python -m coverage run --source=server/scripts/backend_audit \
+            -m unittest discover -s server/scripts/backend_audit
+          uv run --project server --no-sync python -m coverage combine
+          uv run --project server --no-sync python -m coverage xml --omit='*/test_*.py' \
+            -o "${RUNNER_TEMP}/orbitchat-backend-reports/backend-audit.xml"
 
       - name: Validate generated OpenAPI and realtime contracts
         run: |
@@ -260,12 +272,25 @@ jobs:
         run: |
           network="${CI_PREFIX}-net"
           database_url="postgresql+asyncpg://orbitchat_test:${POSTGRES_PASSWORD}@postgres:5432/orbitchat_test"
+          # Preserve the two independent migration processes. Only XML enters the artifact.
+          scratch="$(mktemp -d "${RUNNER_TEMP}/migration-coverage.XXXXXXXX")"
+          # Only the child is mounted for UID 10001. The host parent stays private.
+          mkdir -m 0733 "${scratch}/data"
           docker run --rm --network "${network}" \
+            --volume "${scratch}/data:/migration-data" \
+            -e COVERAGE_FILE=/migration-data/raw \
             -e ORBITCHAT_DATABASE_URL="${database_url}" \
-            orbitchat-backend-test:ci alembic downgrade base
+            orbitchat-backend-test:ci python -m coverage run --source=migrations --branch -m alembic downgrade base
           docker run --rm --network "${network}" \
+            --volume "${scratch}/data:/migration-data" \
+            --volume "${RUNNER_TEMP}/orbitchat-backend-reports:/reports" \
+            -e COVERAGE_FILE=/migration-data/raw \
             -e ORBITCHAT_DATABASE_URL="${database_url}" \
-            orbitchat-backend-test:ci alembic upgrade head
+            orbitchat-backend-test:ci sh -ec '
+              test -s "$COVERAGE_FILE"
+              python -m coverage run --source=migrations --branch --append -m alembic upgrade head
+              python -m coverage xml --include="migrations/*" -o /reports/migrations.xml
+            '
           docker run --rm --network "${network}" \
             -e ORBITCHAT_DATABASE_URL="${database_url}" \
             orbitchat-backend-test:ci alembic check

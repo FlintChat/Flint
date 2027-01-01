@@ -76,6 +76,47 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publisher.load(b'{"schema":1,"schema":2}')
 
+    def test_manifest_type_bounds_and_origin_are_checked_independently(self):
+        valid = publisher.load((self.bundle / publisher.MANIFEST).read_bytes())
+        for field, rejected in [
+            ("version", ("01.2.3", "1.2.3-beta", None)),
+            ("version_code", (True, 0, 2100000001)),
+            ("bytes", (True, -1, 0, 128 * 1024 * 1024 + 1)),
+            ("sha256", ("Z" * 64, "a" * 63)),
+            ("url", (valid["url"] + "?archive=old", "https://example.invalid/update.apk")),
+        ]:
+            for value in rejected:
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    publisher.validate({**valid, field: value}, POLICY)
+        for size in (1, 128 * 1024 * 1024):
+            candidate = {**valid, "bytes": size, "version_code": 2100000000}
+            self.assertEqual(publisher.validate(candidate, POLICY), "Flint-0.2.24-arm64.apk")
+
+    def test_extra_bundle_content_or_linked_apk_prevents_planning(self):
+        extra = self.bundle / "additional"
+        extra.write_bytes(b"unexpected")
+        with self.assertRaisesRegex(ValueError, "contents differ"):
+            publisher.plan(self.feed, self.bundle, POLICY)
+        extra.unlink()
+        (self.root / "alias").hardlink_to(self.bundle / "Flint-0.2.24-arm64.apk")
+        before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, "non-linked"):
+            publisher.plan(self.feed, self.bundle, POLICY)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_missing_rollback_payload_cannot_be_ignored_during_preflight(self):
+        old = self.feed / "releases" / "0.2.23" / "Flint-0.2.23-arm64.apk"
+        old.unlink()
+        before = self.snapshot()
+        with self.assertRaisesRegex(ValueError, "contents differ"):
+            publisher.plan(self.feed, self.bundle, POLICY)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_manifest_limit_applies_before_decoding(self):
+        self.assertEqual(publisher.load(b"{}" + b" " * 16382), {})
+        with self.assertRaisesRegex(ValueError, "client bound"):
+            publisher.load(b"{}" + b" " * 16383)
+
     @unittest.skipUnless(sys.platform == 'linux' and hasattr(os, 'geteuid') and os.geteuid() == 0
                          and hasattr(ctypes.CDLL(None), 'renameat2')
                          and os.environ.get('FLINT_PUBLISH_FIXTURE') == '1',

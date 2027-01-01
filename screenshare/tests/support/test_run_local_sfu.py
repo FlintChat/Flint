@@ -48,6 +48,22 @@ class LocalSfuTest(unittest.TestCase):
             else:
                 self.assertEqual(cmd[2], "test")
 
+    def test_codec_case_only_runs_the_device_free_video_target(self):
+        cmd = sfu.command(True, "synthetic_video_is_encoded_and_decoded_with_requested_codec")
+        self.assertEqual(cmd[cmd.index("--test") + 1], "native-video")
+        self.assertNotIn("--lib", cmd)
+        self.assertIn("--exact", cmd)
+        env = sfu.environment(12345, "owned-grants")
+        self.assertEqual(env["ORBITCHAT_TEST_CODEC"], "h264")
+        self.assertEqual(env["ORBITCHAT_TEST_FPS"], "30")
+
+    def test_share_lifecycle_uses_only_the_owned_synthetic_session(self):
+        cmd = sfu.command(True, "synthetic_video_replacement_survives_stale_stop_and_releases_receiver")
+        self.assertEqual(cmd[cmd.index("--test") + 1], "synthetic_session")
+        self.assertIn("--ignored", cmd)
+        self.assertIn("--exact", cmd)
+        self.assertNotIn("--lib", cmd)
+
     def test_zero_or_partial_success_is_not_evidence_of_a_complete_run(self):
         for lines in ("", "test result: ok. 0 passed", f"test {sfu.CASES[0]} ... ok"):
             with self.assertRaises(RuntimeError):
@@ -60,11 +76,14 @@ class LocalSfuTest(unittest.TestCase):
     @patch("run_local_sfu.docker")
     def test_unhealthy_sfu_is_removed_before_its_internal_network(self, docker, inspect):
         with patch("run_local_sfu.wait_ready", side_effect=TimeoutError), self.assertRaises(TimeoutError):
-            with sfu.server("/owned/fixture.yaml"):
+            with sfu.server("/owned/fixture.yaml", "fixture-only"):
                 self.fail("unhealthy server accepted")
         create, run, start, remove, drop = [call.args for call in docker.call_args_list]
         self.assertIn("--internal", create)
         self.assertIn(sfu.IMAGE, run)
+        self.assertEqual(run[run.index("--env") + 1], "LIVEKIT_KEYS")
+        self.assertNotIn("fixture-only", " ".join(run))
+        self.assertEqual(docker.call_args_list[1].kwargs["env"]["LIVEKIT_KEYS"], "flint-ci: fixture-only")
         self.assertEqual(run[run.index("--ip") + 1], "172.21.0.2")
         self.assertIn("1001:1001", run)
         self.assertEqual(start, ("start", run[run.index("--name") + 1]))
@@ -77,7 +96,7 @@ class LocalSfuTest(unittest.TestCase):
     @patch("run_local_sfu.docker", side_effect=subprocess.CalledProcessError(1, ["docker"]))
     def test_failed_network_creation_never_deletes_foreign_resources(self, docker):
         with self.assertRaises(subprocess.CalledProcessError):
-            with sfu.server("/owned/fixture.yaml"):
+            with sfu.server("/owned/fixture.yaml", "fixture-only"):
                 self.fail("failed network creation ignored")
         docker.assert_called_once()
 
@@ -124,6 +143,9 @@ class LocalSfuTest(unittest.TestCase):
         def failure(cmd, **kwargs):
             path = Path(kwargs["env"]["ORBITCHAT_TEST_MEDIA_TOKENS"])
             paths.append(path)
+            config, issuer = server.call_args.args
+            self.assertNotIn(issuer, config.read_text())
+            self.assertNotIn(issuer, kwargs["env"].values())
             token = json.loads(path.read_text())["sender"]
             self.assertNotIn(token, cmd)
             return subprocess.CompletedProcess(cmd, 101, "failed: " + token)
@@ -162,8 +184,10 @@ class LocalSfuTest(unittest.TestCase):
         cargo.side_effect = run_case
         with patch("builtins.print"):
             sfu.run(True)
-        self.assertEqual(len(rooms), 2)
+        self.assertEqual(len(rooms), 4)
         self.assertEqual([call.args[0][-1] for call in cargo.call_args_list], [
             "rtc::remote_video_ownership_tests::live_audio_settings_keep_the_same_room_and_mute",
             "rtc::remote_video_ownership_tests::unsubscribing_previous_track_keeps_replacement_video",
+            "synthetic_video_is_encoded_and_decoded_with_requested_codec",
+            "synthetic_video_replacement_survives_stale_stop_and_releases_receiver",
         ])

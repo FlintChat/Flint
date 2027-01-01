@@ -276,7 +276,7 @@ jobs:
           cargo +1.98.0 install cargo-llvm-cov --locked
           python3 -m unittest discover -s screenshare/tests/support -p test_run_local_sfu.py
           # Each --no-report invocation accumulates profiles. Start clean,
-          # run the two owned SFU cases once, then export a single workspace.
+          # run the four owned SFU cases once, then export a single workspace.
           cargo +1.98.0 llvm-cov clean --manifest-path screenshare/Cargo.toml --profraw-only
           cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml \
             --workspace --all-targets --features synthetic-media-tests \

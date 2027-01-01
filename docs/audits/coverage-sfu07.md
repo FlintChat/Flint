@@ -1,8 +1,10 @@
 ## Summary
 
-Enable four existing Linux synthetic audio and offscreen Qt tests in the existing feature run. Two exact Rust SFU tests share a disposable, unprivileged LiveKit server with separate local grants and rooms. No host devices or published container ports. Accumulate profiles on one runner before exporting a single stable LCOV. Keep the existing source SHA, scanner and required controls.
+Enable four existing Linux synthetic audio and offscreen Qt tests in the existing feature run. Four exact Rust SFU tests share a disposable, unprivileged LiveKit server with separate local grants and rooms. No host devices or published container ports. Accumulate profiles on one runner before exporting a single stable LCOV. Keep the existing source SHA, scanner and required controls.
 
-The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions and 28 ignored. One Qt file-drop test already ran separately with C++ instrumentation. Of the remainder, four are headless candidates and two use the isolated SFU. Other cases still need 10 external fixtures, 4 private Pulse environments, 3 GPU/GBM environments, 3 isolated updater environments and 1 benchmark. Nine Python tests check grant scoping, cleanup, precise case selection, loopback forwarding and failure reporting.
+The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions and 28 ignored. One Qt file-drop test already ran separately with C++ instrumentation. Of the remainder, four are headless candidates and three use the isolated SFU. A new fourth SFU test verifies H.264 replacement with actual decoded images and removal of the local FFmpeg process. Other cases still need 9 external fixtures, 4 private Pulse environments, 3 GPU/GBM environments, 3 isolated updater environments and 1 benchmark. Eleven Python tests check grant scoping, cleanup, precise case selection, loopback forwarding and failure reporting.
+
+CodeQL flagged the temporary issuer in the initial server configuration. The issuer is now passed privately to the disposable container via LIVEKIT_KEYS, never rendered into YAML, command arguments or native test output. The failure-path regression checks the config and runner environment.
 
 ## Test Evidence
 
@@ -15,7 +17,7 @@ The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions an
       "kind": "automated",
       "area": "integration",
       "command": "python -m unittest discover -s screenshare/tests/support -p test_run_local_sfu.py",
-      "environment": "Windows Python, 9 passed",
+      "environment": "Windows Python, 11 passed",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "docs/audits/coverage-sfu07.md"
@@ -50,6 +52,16 @@ The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions an
       "source": "self-reported",
       "artifact": "none before PR creation",
       "reason": "Linux runner required. See the attached PR checks for hosted results."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --features synthetic-media-tests --test synthetic_session --no-run",
+      "environment": "Windows MSVC compile only. Runtime verification requires the isolated Linux SFU.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "E:/Temp/fsfu07e/sfu07final.json"
     }
   ],
   "limitations": [

@@ -213,8 +213,14 @@ async fn startup_receipt_must_match_installed_marker_and_only_installed_process_
     fs::write(&receipt, b"{").unwrap();
     assert_eq!(tx.startup_ready(42, "fixture").unwrap_err().code, "startup");
     let nonce = tx.startup_nonce().unwrap();
-    for (claimed, valid) in [("0.1.0", false), ("0.2.0", true)] {
-        let value = json!({"schema":1,"pid":42,"nonce":nonce,"version":claimed,"update_trust_identity":"fixture"});
+    for (schema, submitted, claimed, valid) in [
+        (2, nonce.to_string(), "0.2.0", false),
+        (1, "stale".to_owned(), "0.2.0", false),
+        (1, nonce.to_string(), "0.1.0", false),
+        (1, nonce.to_string(), "0.2.0", true),
+    ] {
+        let value = json!({"schema":schema,"pid":42,"nonce":submitted,
+            "version":claimed,"update_trust_identity":"fixture"});
         fs::write(&receipt, serde_json::to_vec(&value).unwrap()).unwrap();
         assert_eq!(tx.startup_ready(42, "fixture").unwrap(), valid);
         assert!(!tx.startup_ready(43, "fixture").unwrap());

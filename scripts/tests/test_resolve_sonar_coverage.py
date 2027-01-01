@@ -20,7 +20,10 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                 "GH_TOKEN": "test-token",
                 "GITHUB_REPOSITORY": "FlintChat/Flint",
                 "ANALYSIS_SHA": "a" * 40,
-                "REQUIRED_COVERAGE_PRODUCERS": "backend",
+                "BACKEND_REQUIRED": "true",
+                "ANDROID_REQUIRED": "false",
+                "SCREENSHARE_REQUIRED": "false",
+                "GITHUB_OUTPUT": "",
             },
             clear=False,
         )
@@ -65,7 +68,7 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                 }
             ]
         }
-        with patch.dict(os.environ, {"REQUIRED_COVERAGE_PRODUCERS": "android"}), \
+        with patch.dict(os.environ, {"BACKEND_REQUIRED": "false", "ANDROID_REQUIRED": "true"}), \
              patch.object(MODULE, "api", side_effect=[runs, {"artifacts": []}]) as lookup:
             result = MODULE.resolve(
                 deadline_seconds=1,
@@ -112,7 +115,7 @@ class ResolveSonarCoverageTests(unittest.TestCase):
         self.assertEqual(result["backend_run_id"], "31")
 
     def test_android_only_scope_does_not_require_backend(self):
-        with patch.dict(os.environ, {"REQUIRED_COVERAGE_PRODUCERS": "android"}):
+        with patch.dict(os.environ, {"BACKEND_REQUIRED": "false", "ANDROID_REQUIRED": "true"}):
             runs = {
                 "workflow_runs": [{
                     "id": 44,

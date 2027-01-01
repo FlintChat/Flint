@@ -1,6 +1,8 @@
 """Behavioral tests for installer payload validation and compiler integration."""
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import struct
@@ -8,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 import zipfile
 from pathlib import Path
@@ -23,7 +26,7 @@ def trust():
             "windowsPublisher": {"name": "OrbitChat Private Release", "thumbprints": ["A" * 40], "requireTimestamp": False}}
 
 
-def archive(root, *, version="1.2.3", identity_version=None, extra=None, mismatch=False):
+def archive(root, *, version="1.2.3", identity_version=None, extra=None, mismatch=False, owned=None):
     cfg = trust()
     identity_hash = hashlib.sha256(json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     identity = {"name": "OrbitChat", "version": identity_version or version, "runtime": "Rust", "javascript_runtime": False,
@@ -32,6 +35,7 @@ def archive(root, *, version="1.2.3", identity_version=None, extra=None, mismatc
     files = {"Flint.exe": b"MZapplication", "Flint-update.exe": b"MZhelper",
              "build-identity.json": json.dumps({"application": identity, "helper": helper}).encode(),
              "LICENSE": b"license", "msvcp140.dll": b"CRT1", "vcruntime140.dll": b"CRT2", "vcruntime140_1.dll": b"CRT3"}
+    files.update(owned or {})
     marker = {"schema": 1, "name": "OrbitChat", "runtime": "Rust", "version": version,
               "files": [{"path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(), "executable": False}
                         for name, data in files.items()]}
@@ -194,6 +198,284 @@ class InstallerTests(unittest.TestCase):
                                      str(SCRIPTS.parent / "packaging/windows-installer.iss")], capture_output=True, text=True)
             self.assertEqual(output.returncode, 0, output.stdout + output.stderr)
             self.assertFalse(list((stage / "compiled").glob("*.exe")))
+
+
+class InstallerPolicyTests(unittest.TestCase):
+    def test_publisher_policy_normalizes_copies_and_enforces_production_timestamp(self):
+        cfg = trust()
+        cfg["windowsPublisher"]["thumbprints"] = ["b" * 40, "a" * 40, "B" * 40]
+        normalized = module.public_configuration(cfg)
+        self.assertEqual(normalized["windowsPublisher"]["thumbprints"], ["A" * 40, "B" * 40])
+        self.assertEqual(cfg["windowsPublisher"]["thumbprints"][0], "b" * 40)
+        cfg["profile"] = "production"
+        with self.assertRaisesRegex(ValueError, "publisher policy"):
+            module.public_configuration(cfg)
+        cfg["windowsPublisher"]["requireTimestamp"] = True
+        self.assertTrue(module.public_configuration(cfg)["windowsPublisher"]["requireTimestamp"])
+
+    def test_invalid_profiles_fields_and_ambiguous_publisher_values_are_rejected(self):
+        for config in [dict(trust(), profile="test"), dict(trust(), unknown=True)]:
+            with self.subTest(config=config), self.assertRaises(ValueError):
+                module.public_configuration(config)
+        for key, value in [
+            ("name", "Trailing "), ("name", "First\nSecond"), ("name", "a" * 257),
+            ("requireTimestamp", 1), ("thumbprints", []), ("thumbprints", ["A" * 40] * 9),
+            ("thumbprints", ["A" * 39]), ("thumbprints", ["G" * 40]),
+        ]:
+            cfg = trust()
+            cfg["windowsPublisher"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "publisher policy"):
+                module.public_configuration(cfg)
+
+    def test_matching_archive_and_identity_still_require_canonical_release_version(self):
+        for version in ["01.2.3", "1.02.3", "1.2.3-rc.1", "1.2.3+build", "1.2", "1." + "9" * 61 + ".3"]:
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as temp:
+                package, cfg = archive(Path(temp), version=version)
+                with self.assertRaisesRegex(ValueError, "canonical major.minor.patch"):
+                    module.inspect_package(package, cfg)
+
+    def test_owned_payload_names_must_also_be_safe_for_installer_template(self):
+        for name, reason in [
+            ("orbitchat.exe", "legacy desktop launcher"),
+            ("licenses/café.txt", "ASCII managed namespace"),
+            ("licenses/{app}.txt", "preprocessor delimiters"),
+        ]:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                package, cfg = archive(Path(temp), owned={name: b"listed file"})
+                with self.assertRaisesRegex(ValueError, reason):
+                    module.inspect_package(package, cfg)
+
+    def test_generated_inputs_bind_helper_bytes_and_preserve_nested_license_layout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cfg = trust()
+            cfg["windowsPublisher"]["name"] = "O'Brien"
+            files = {"Flint-update.exe": b"helper", "licenses/codec/notice": b"license"}
+            include = module.generate_inputs(root, files, "1.2.3", cfg).read_text(encoding="utf-8")
+            self.assertIn('#define PublisherMessage "O\'\'Brien"', include)
+            self.assertIn('#define BootstrapSize0 "6"', include)
+            self.assertIn(f'#define BootstrapHash0 "{hashlib.sha256(b"helper").hexdigest()}"', include)
+            entries = (root / "payload-files.iss").read_text(encoding="utf-8").splitlines()
+            license_entry, = [line for line in entries if "notice" in line]
+            self.assertIn(r'DestDir: "{app}\runtime\licenses\codec"', license_entry)
+            self.assertIn("uninsneveruninstall", license_entry)
+            self.assertEqual((root / "payload/licenses/codec/notice").read_bytes(), b"license")
+            self.assertEqual(sum("dontcopy" in line for line in entries), 1)
+            with self.assertRaises(FileExistsError):
+                module.generate_inputs(root, files, "1.2.3", cfg)
+
+    def test_output_must_not_cross_a_parent_boundary_even_if_it_returns_to_artifacts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / "artifacts/../artifacts/next"
+            with self.assertRaisesRegex(ValueError, "Parent traversal"):
+                module.reserve_output(output, root)
+            self.assertFalse((root / "artifacts").exists())
+
+    def test_source_receipt_creation_cannot_replace_existing_evidence(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "receipt.json"
+            path.write_bytes(b"previous run")
+            with self.assertRaises(FileExistsError):
+                module.save_source_receipt(path, {"schema": 1})
+            self.assertEqual(path.read_bytes(), b"previous run")
+
+    def test_invalid_icon_dimensions_and_inno_control_characters_fail_before_compilation(self):
+        header = b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+        for data in [b"invalid", header, header + struct.pack(">II", 0, 1), header + struct.pack(">II", 256, 257)]:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                module.png_icon(data)
+        for character in ['"', "\r", "\n", "\x00"]:
+            with self.subTest(character=character), self.assertRaisesRegex(ValueError, "preprocessor string"):
+                module.iss_string("publisher" + character + "name")
+
+
+class InstallerBuildTests(unittest.TestCase):
+    """Exercise real receipt generation with disposable output and no external commands."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.builder = module.load_module("fixture_builder", SCRIPTS / "build-windows-installer.py")
+        # Read real inputs but reserve output only under this test's artifact root.
+        self.builder.reserve_output = lambda output, native: module.reserve_output(output, self.root)
+        # Only the builder sees the Windows platform and this disposable environment.
+        self.builder.os = SimpleNamespace(name="nt", environ={
+            "SystemRoot": str(self.root / "Windows"),
+            "SIGNING_CERTIFICATE_THUMBPRINT": "A" * 40,
+            "SIGNING_CERTIFICATE_PASSWORD": "fixture",
+            "SIGNING_CERTIFICATE_PFX_BASE64": "fixture",
+            "ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64": "fixture",
+        })
+        self.package, cfg = archive(self.root)
+        self.policy = self.root / "trust.json"
+        self.policy.write_text(json.dumps(cfg), encoding="utf-8-sig")
+        self.output = self.root / "artifacts/build"
+        self.compiler = self.root / "ISCC.exe"
+        self.authority = self.root / "authority.exe"
+        self.compiler.write_bytes(b"fixture compiler")
+        self.authority.write_bytes(b"fixture authority")
+        self.head = "b" * 40
+        self.dirty = ""
+        self.compiler_hash = module.COMPILER_SHA256
+        self.verified = []
+        self.failure = None
+        self.stdout = io.StringIO()
+
+    def run_builder(self, *flags):
+        argv = ["build-windows-installer.py", "--package", str(self.package),
+                "--public-trust", str(self.policy), "--output", str(self.output),
+                "--compiler", str(self.compiler), "--authority-tool", str(self.authority), *flags]
+        with mock.patch.object(sys, "argv", argv), mock.patch.object(
+            self.builder.subprocess, "run", side_effect=self.external_command
+        ), contextlib.redirect_stdout(self.stdout):
+            self.builder.main()
+
+    def external_command(self, command, *, env, cwd, **kwargs):
+        self.assertEqual(env["DISABLE_TELEMETRY"], "1")
+        for key in ["SIGNING_CERTIFICATE_PASSWORD", "SIGNING_CERTIFICATE_PFX_BASE64",
+                    "ORBITCHAT_UPDATE_SIGNING_PKCS8_BASE64"]:
+            self.assertNotIn(key, env)
+        self.assertEqual("SIGNING_CERTIFICATE_THUMBPRINT" in env, command[0] == str(self.compiler))
+        if command[0] == "git":
+            self.assertEqual(cwd, module.REPOSITORY)
+            text = {("rev-parse", "HEAD"): self.head, ("status", "--porcelain"): self.dirty}[tuple(command[1:])]
+        elif Path(command[0]).name == "powershell.exe":
+            self.assertEqual(env["ORBITCHAT_INSTALLER_COMPILER"], str(self.compiler))
+            text = json.dumps({"sha256": self.compiler_hash})
+        elif command[0] == str(self.authority):
+            self.assertEqual(command[1], "verify-windows-file")
+            path = Path(command[command.index("--file") + 1])
+            self.verified.append(path.read_bytes())
+            if self.failure == path.name:
+                return subprocess.CompletedProcess(command, 4, "", "authority rejected " + path.name)
+            text = json.dumps({"fixture": path.name})
+        elif command[0] == str(self.compiler):
+            stage = Path(command[1].removeprefix("/J")).parent
+            self.assertTrue((stage / "payload-files.iss").is_file())
+            if self.failure == "compiler":
+                return subprocess.CompletedProcess(command, 2, "compile failed", "")
+            (stage / "compiled").mkdir()
+            (stage / "compiled/Flint-Setup-1.2.3-x86_64.exe").write_bytes(b"fixture setup")
+            if self.failure != "missing receipt":
+                uninstaller = stage / "uninstaller.exe"
+                uninstaller.write_bytes(b"fixture uninstaller")
+                record = {"role": "uninstaller", "signed_artifact": str(uninstaller)}
+                (self.output / "signing/fixture.json").write_text(json.dumps(record), encoding="utf-8")
+            text = "fixture compiler log"
+        else:
+            self.fail(f"unexpected subprocess: {command[0]}")
+        return subprocess.CompletedProcess(command, 0, text, "")
+
+    def assert_no_export(self):
+        self.assertEqual(self.stdout.getvalue(), "")
+        self.assertEqual(list(self.output.glob("*.exe")), [])
+        self.assertFalse((self.output / "installer-payload-receipt.json").exists())
+        self.assertFalse((self.output / "SHA256SUMS.txt").exists())
+
+    def test_non_windows_host_cannot_build_an_installer(self):
+        self.builder.os.name = "posix"
+        with self.assertRaisesRegex(RuntimeError, "requires Windows OS signature verification"):
+            self.run_builder()
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.verified, [])
+
+    def test_missing_compiler_is_rejected_before_authority_or_output(self):
+        self.compiler.unlink()
+        with self.assertRaisesRegex(ValueError, "existing pinned Inno"):
+            self.run_builder()
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.verified, [])
+
+    def test_source_sha_mismatch_and_dirty_final_source_prevent_staging(self):
+        for invalid in ["short", "f" * 40]:
+            with self.subTest(sha=invalid), self.assertRaisesRegex(ValueError, "current HEAD"):
+                self.run_builder("--source-sha", invalid)
+        self.dirty = " M packaging/windows-installer.iss"
+        with self.assertRaisesRegex(ValueError, "must be clean"):
+            self.run_builder()
+        self.assertFalse(self.output.exists())
+
+    def test_compiler_smoke_requires_explicit_probe_and_never_issues_final_receipts(self):
+        with self.assertRaisesRegex(ValueError, "preparation-only"):
+            self.run_builder("--compiler-smoke")
+        self.assertFalse(self.output.exists())
+        self.run_builder("--compiler-smoke", "--allow-dirty-source")
+        for kind in ["source", "payload"]:
+            receipt = json.loads((self.output / f"installer-{kind}-receipt.json").read_bytes())
+            self.assertTrue(receipt["compiler_smoke_only"])
+            self.assertTrue(receipt["preparation_only"])
+        self.assertTrue(json.loads(self.stdout.getvalue())["preparation_only"])
+
+    def test_policy_size_pin_and_authority_are_checked_before_reserving_output(self):
+        policy = self.policy.read_bytes()
+        self.policy.write_bytes(b" " * 65537)
+        with self.assertRaisesRegex(ValueError, "bounded configuration"):
+            self.run_builder()
+        self.policy.write_bytes(policy)
+        self.compiler_hash = "0" * 64
+        with self.assertRaisesRegex(ValueError, "reviewed Inno"):
+            self.run_builder()
+        self.compiler_hash = module.COMPILER_SHA256
+        self.authority.unlink()
+        with self.assertRaisesRegex(ValueError, "release authority"):
+            self.run_builder()
+        self.assertFalse(self.output.exists())
+
+    def test_compiler_failure_records_diagnostics_without_publishing(self):
+        self.failure = "compiler"
+        with self.assertRaisesRegex(RuntimeError, r"Command failed \(2\): compile failed"):
+            self.run_builder()
+        self.assertEqual(self.verified, [b"MZapplication", b"MZhelper"])
+        self.assertIn("compile failed", (self.output / "build-failure.txt").read_text())
+        self.assert_no_export()
+
+    def test_failed_payload_verification_never_reaches_compiler(self):
+        self.failure = "Flint-update.exe"
+        with self.assertRaisesRegex(RuntimeError, "authority rejected Flint-update"):
+            self.run_builder()
+        self.assertFalse((self.output / "signing").exists())
+        self.assert_no_export()
+
+    def test_missing_callback_receipt_rejects_build_even_after_setup_verification(self):
+        self.failure = "missing receipt"
+        with self.assertRaisesRegex(ValueError, "did not sign its uninstaller"):
+            self.run_builder()
+        self.assertEqual(self.verified[-1], b"fixture setup")
+        self.assert_no_export()
+
+    def test_rejected_uninstaller_blocks_both_outputs(self):
+        self.failure = "uninstaller.exe"
+        with self.assertRaisesRegex(RuntimeError, "authority rejected uninstaller"):
+            self.run_builder()
+        self.assertEqual(self.verified[-2:], [b"fixture setup", b"fixture uninstaller"])
+        self.assert_no_export()
+
+    def test_receipts_bind_exported_bytes_source_inventory_and_archive(self):
+        self.run_builder("--source-sha", self.head)
+        self.assertFalse(json.loads(self.stdout.getvalue())["preparation_only"])
+        source_bytes = (self.output / "installer-source-receipt.json").read_bytes()
+        source = json.loads(source_bytes)
+        self.assertEqual(source["source_sha"], self.head)
+        self.assertTrue(source["clean"])
+        self.assertEqual(len(source["inputs"]), 6)
+        for name, digest in source["inputs"].items():
+            self.assertEqual(digest, hashlib.sha256((module.REPOSITORY / name).read_bytes()).hexdigest())
+        receipt = json.loads((self.output / "installer-payload-receipt.json").read_bytes())
+        self.assertEqual(receipt["installer_source_receipt_sha256"], hashlib.sha256(source_bytes).hexdigest())
+        self.assertEqual(receipt["payload_archive_sha256"], hashlib.sha256(self.package.read_bytes()).hexdigest())
+        with zipfile.ZipFile(self.package) as package:
+            self.assertEqual(receipt["native_marker_sha256"], hashlib.sha256(package.read("native-install.json")).hexdigest())
+        self.assertEqual(self.verified, [b"MZapplication", b"MZhelper", b"fixture setup", b"fixture uninstaller"])
+        sums = []
+        for role, expected in [("setup", b"fixture setup"), ("uninstaller", b"fixture uninstaller")]:
+            name = receipt[role]["file"]
+            self.assertEqual((self.output / name).read_bytes(), expected)
+            digest = hashlib.sha256(expected).hexdigest()
+            self.assertEqual(receipt[role]["sha256"], digest)
+            sums.append(f"{digest}  {name}")
+        self.assertEqual((self.output / "SHA256SUMS.txt").read_text().splitlines(), sums)
 
 
 class CallbackTests(unittest.TestCase):

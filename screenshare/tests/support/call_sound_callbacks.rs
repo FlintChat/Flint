@@ -34,6 +34,17 @@ fn silent_child(realtime: bool) -> std::io::Result<Child> {
 type Started = (PathBuf, f32);
 
 #[test]
+fn dropping_runtime_disconnects_the_worker_even_with_live_ui_senders() {
+    let app = window();
+    let runtime = setup_with_preferences(&app, settings::defaults());
+    let sender = runtime.sender.clone();
+    assert!(sender.send(Event::Volume(0.)).is_ok());
+    drop(runtime);
+    // Drop must join the worker even though the window and sender still exist.
+    assert!(sender.send(Event::Volume(50.)).is_err());
+}
+
+#[test]
 fn muted_events_do_not_play_and_restoring_volume_resumes_only_the_ring() {
     let app = window();
     let (send, events) = mpsc::channel::<Started>();
@@ -116,7 +127,7 @@ fn failed_ring_launch_prevents_volume_retries_but_later_calls_still_play() {
 }
 
 #[test]
-fn completed_ring_repeats_until_stopped_and_end_sound_does_not_repeat() {
+fn completed_ring_repeats_until_stopped_then_end_sound_starts() {
     let app = window();
     let (send, events) = mpsc::channel();
     let mut first = true;

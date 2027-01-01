@@ -98,6 +98,19 @@ async fn consecutive_writes_preserve_stereo_order_without_respawning() {
 }
 
 #[tokio::test]
+async fn public_write_reuses_the_existing_pipe_and_delivers_each_buffer_once() {
+    let (_tx, mut player) = isolated();
+    let child = copy_pcm("headset").spawn().unwrap();
+    let id = child.id().unwrap();
+    player.child = Some(child);
+    for block in [[0, 1, 0, 2], [0, 3, 0, 4]] {
+        player.write(&block).await.unwrap();
+        assert_eq!(player.child.as_ref().unwrap().id(), Some(id));
+    }
+    assert_eq!(delivered(&mut player).await, [0, 1, 0, 2, 0, 3, 0, 4]);
+}
+
+#[tokio::test]
 async fn failed_spawn_is_rate_limited_until_user_switches_output() {
     let (tx, mut player) = isolated();
     let dir = tempfile::tempdir().unwrap();

@@ -25,6 +25,9 @@ pub mod login;
 mod notifications;
 pub mod process;
 pub mod profile;
+#[cfg(test)]
+#[path = "../tests/support/profile_interactions.rs"]
+mod profile_interactions;
 mod profile_lock;
 mod startup;
 #[cfg(windows)]

@@ -72,6 +72,10 @@ class CoverageProducerTriggerTests(unittest.TestCase):
     def test_backend_checks_out_the_same_revision_as_the_scanner(self):
         workflow = Path(".github/workflows/backend.yml").read_text(encoding="utf-8")
         checkout = workflow.split("uses: actions/checkout@", 1)[1].split("      - name:", 1)[0]
+        self.assertIn('revision="$(git rev-parse HEAD)"', workflow)
+        labels = [line.split("--label ")[1].split()[0] for line in workflow.splitlines()
+                  if "org.opencontainers.image.revision=" in line]
+        self.assertEqual(labels, ['"org.opencontainers.image.revision=${revision}"'] * 4)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", checkout)
 
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):

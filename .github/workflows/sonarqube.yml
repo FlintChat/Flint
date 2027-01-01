@@ -270,7 +270,7 @@ jobs:
           python3 -m coverage run --append --branch --source=.github/scripts,scripts \
             screenshare/scripts/test_release_gate.py
           python3 -m coverage run --append --branch --source=.github/scripts,scripts \
-            -m unittest discover -s scripts/tests -p 'test_sonar_coverage_helpers.py'
+            -m unittest discover -s scripts/tests -p 'test_sonar_*.py'
           python3 -m coverage run --append --branch --include=deploy/flint-publisher/native-publish.py \
             -m unittest discover -s deploy/flint-publisher -p test_native_publish.py -v
           python3 -m coverage run --append --branch --source=.github/scripts \

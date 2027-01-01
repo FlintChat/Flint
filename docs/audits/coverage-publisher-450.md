@@ -18,7 +18,7 @@ Test the Android feed receiver with isolated files, failure recovery and immutab
       "environment": "Python 3.13, Git Bash on PATH",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "22 tests in local console"
+      "artifact": "23 tests in local console"
     },
     {
       "platform": "Linux",

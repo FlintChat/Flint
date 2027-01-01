@@ -115,6 +115,7 @@ jobs:
         run: |
           docker buildx inspect --bootstrap >/dev/null 2>&1 || docker buildx create --use --name orbitchat-ci-builder
           scope_base="${GITHUB_REPOSITORY//\//-}-${GITHUB_REF_NAME}"
+          revision="$(git rev-parse HEAD)"
           cache_to_backend=()
           cache_to_backend_test=()
           cache_to_minio=()
@@ -128,16 +129,16 @@ jobs:
           # Build the two backend images alongside the smaller storage images.
           # Reap both lanes on failure and require all four builds before any tests.
           (
-            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile --tag orbitchat-backend:ci \
+            docker buildx build --pull --label "org.opencontainers.image.revision=${revision}" --file server/Dockerfile --tag orbitchat-backend:ci \
               --cache-from "type=gha,scope=${scope_base}-backend" "${cache_to_backend[@]}" --load server &&
-            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci \
+            docker buildx build --pull --label "org.opencontainers.image.revision=${revision}" --file server/Dockerfile.test --tag orbitchat-backend-test:ci \
               --cache-from "type=gha,scope=${scope_base}-backend-test" "${cache_to_backend_test[@]}" --load server
           ) &
           backend=$!
           (
-            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target storage --tag "${MINIO_IMAGE}" \
+            docker buildx build --pull --label "org.opencontainers.image.revision=${revision}" --target storage --tag "${MINIO_IMAGE}" \
               --cache-from "type=gha,scope=${scope_base}-minio" "${cache_to_minio[@]}" --load infra/minio &&
-            docker buildx build --pull --label "org.opencontainers.image.revision=${GITHUB_SHA}" --target bootstrap --tag "${MINIO_MC_IMAGE}" \
+            docker buildx build --pull --label "org.opencontainers.image.revision=${revision}" --target bootstrap --tag "${MINIO_MC_IMAGE}" \
               --cache-from "type=gha,scope=${scope_base}-minio-bootstrap" "${cache_to_minio_bootstrap[@]}" --load infra/minio
           ) &
           storage=$!

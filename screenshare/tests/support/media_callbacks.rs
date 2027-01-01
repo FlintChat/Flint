@@ -292,7 +292,8 @@ fn late_or_truncated_decoder_frames_cannot_replace_valid_pixels() {
 
 fn silent_video(path: &Path) {
     // Two distinct four-second segments make an actual decoded seek observable by color.
-    let generated = crate::process::command("ffmpeg")
+    let mut command = crate::process::command("ffmpeg");
+    command
         .args([
             "-v",
             "error",
@@ -313,10 +314,15 @@ fn silent_video(path: &Path) {
             "-c:v",
             "ffv1",
         ])
-        .arg(path)
-        .status()
-        .unwrap();
-    assert!(generated.success());
+        .arg(path);
+    // FFmpeg writes to the fixture path only. The preview guard kills and reaps on timeout.
+    crate::process::run_preview(
+        &mut command,
+        Duration::from_secs(15),
+        &AtomicBool::new(false),
+        0,
+    )
+    .expect("generate silent seek fixture with FFmpeg");
 }
 
 #[test]

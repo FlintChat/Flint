@@ -143,6 +143,13 @@ fn save(source: &Path, target: &Path) -> Result<(), String> {
 }
 
 pub fn setup(app: &AppWindow) -> Runtime {
+    setup_with_destination(app, destination)
+}
+
+fn setup_with_destination(
+    app: &AppWindow,
+    choose: impl Fn(&str) -> Result<Option<PathBuf>, String> + Clone + Send + 'static,
+) -> Runtime {
     let busy = Rc::new(Cell::new(false));
     let (sender, receiver) = mpsc::channel();
     let weak = app.as_weak();
@@ -183,8 +190,9 @@ pub fn setup(app: &AppWindow) -> Runtime {
         pending.set(true);
         app.set_chat_status("Choose where to save the attachment…".into());
         let sender = sender.clone();
+        let choose = choose.clone();
         std::thread::spawn(move || {
-            let result = destination(&name).and_then(|target| match target {
+            let result = choose(&name).and_then(|target| match target {
                 Some(target) => if remote {Ok(Some(target))} else {save(&path, &target).map(|()| Some(target))},
                 None => Ok(None),
             });
@@ -223,6 +231,10 @@ pub fn setup(app: &AppWindow) -> Runtime {
     );
     Runtime { _timer: timer }
 }
+
+#[cfg(test)]
+#[path = "../tests/support/download_controller.rs"]
+mod controller_tests;
 
 #[cfg(test)]
 mod tests {

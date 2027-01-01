@@ -282,8 +282,12 @@ jobs:
             -m unittest discover -s scripts/tests -p test_resolve_sonar_coverage.py
           python3 -m coverage run --append --branch --source=.github/scripts \
             -m unittest discover -s screenshare/scripts -p test_release_version.py
-          python3 -m coverage run --append --branch --source=.github/scripts \
-            -m unittest discover -s screenshare/scripts -p test_merge_gate.py
+          # The evidence job already exercises this suite on PRs. Collect it again
+          # only for changes to the helper or for the full main measurement.
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet "${BASE_SHA}...${ANALYSIS_SHA}" -- .github/scripts/merge_gate.py; then
+            python3 -m coverage run --append --branch --source=.github/scripts \
+              -m unittest discover -s screenshare/scripts -p test_merge_gate.py
+          fi
           python3 -m coverage xml \
             --include=.github/scripts/release_gate.py,.github/scripts/resolve_sonar_coverage.py,.github/scripts/release_version.py,.github/scripts/merge_gate.py,scripts/sonar_coverage_helpers.py,deploy/flint-publisher/native-publish.py \
             -o .sonar/ci-python-coverage.xml

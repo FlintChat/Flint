@@ -21,13 +21,24 @@ on its own pytest report. No other producer or OIDC permission changes.
   missing hits and malformed XML. Missing backend XMLs block the scan.
 * Alembic heads and branches were run from server under Coverage.py with a
   separate data file. This exercised path normalization for 23 files with 493
-  line entries and no hit-count changes. Only the hosted database round trip
-  can establish the actual execution counts.
+  line entries and no hit-count changes. The actual round trip below supersedes
+  those offline path checks for execution evidence.
 * The nine existing release-version and merge-gate tests covered 115/161
   statements across those two helper modules in isolation.
 * The Sonar scanner uses relative paths and validates the exact expected module
   sets. The audit configuration follows the [Coverage.py subprocess documentation](https://coverage.readthedocs.io/en/latest/config.html#run-patch).
   Raw data stays out of uploaded report directories.
+
+## Database verification
+
+A separate PostgreSQL 18.6 cluster listened on loopback only. Empty database
+upgrade, schema drift check, downgrade to base, upgrade to head and a second
+schema drift check all returned 0. No application server or existing database
+was used. The two measured migration commands took 2.73 and 2.83 seconds.
+Coverage.py recorded 485/493 lines and 13/20 branches across 23 files.
+Path normalization preserved the line entries and hit counts exactly.
+These measurements used Windows. The container job and Sonar import must
+be checked on the actual pull request SHA.
 
 ## Summary
 
@@ -48,6 +59,16 @@ Measure existing backend audit and Alembic downgrade/re-upgrade executions, incl
       "result": "PASS",
       "source": "self-reported",
       "artifact": "E:/Temp/flint-audit-locked.xml (26 passed, 953/1349 lines, 252/412 branches)"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python -m alembic upgrade head && python -m alembic check && python -m coverage run --source=migrations --branch -m alembic downgrade base && python -m coverage run --source=migrations --branch --append -m alembic upgrade head && python -m coverage xml --include=\"migrations/*\" -o migrations.xml && python -m alembic check",
+      "environment": "From server/ with isolated PostgreSQL 18.6 on loopback, Python 3.12.13, Coverage.py 7.15.1 and separate COVERAGE_FILE",
+      "source": "self-reported",
+      "result": "PASS",
+      "artifact": "E:/Temp/flint-migrations-pg18.xml (23 files, 485/493 lines, 13/20 conditions)"
     },
     {
       "platform": "Windows",
@@ -88,11 +109,11 @@ Measure existing backend audit and Alembic downgrade/re-upgrade executions, incl
       "result": "NOT RUN",
       "source": "self-reported",
       "artifact": "none locally",
-      "reason": "Local Docker engine unavailable. Await existing Backend and Sonar jobs."
+      "reason": "Linux container engine unavailable locally. Real PostgreSQL verification was on Windows. Await hosted jobs."
     }
   ],
   "limitations": [
-    "Local offline Alembic heads/branches verified file mapping only. No local report is published or transferred to CI.",
+    "No local report is published or transferred to CI. The initial local cluster launcher blocked on an inherited pipe. Running with file-based logging fixed startup. Both temporary clusters were stopped.",
     "Image labels, provider execution and import on the PR head must be checked in hosted CI."
   ]
 }

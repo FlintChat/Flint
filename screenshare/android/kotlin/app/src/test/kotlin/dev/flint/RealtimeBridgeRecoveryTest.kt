@@ -4,6 +4,7 @@ import android.Manifest.permission.RECORD_AUDIO
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_DENIED
+import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioDeviceInfo
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.room.Room
@@ -79,7 +80,9 @@ class RealtimeBridgeRecoveryTest {
         advanceTimeBy(1)
         runCurrent()
         assertEquals("Microphone permission was denied or timed out.", state().getString("error"))
+        `when`(host.checkSelfPermission(RECORD_AUDIO)).thenReturn(PERMISSION_GRANTED)
         bridge.microphonePermissionResult()
+        advanceUntilIdle()
         assertFalse(state().getBoolean("connected"))
         assertFalse(state().getBoolean("microphoneEnabled"))
         verify(host, never()).stopMicrophoneForCall()
@@ -91,11 +94,13 @@ class RealtimeBridgeRecoveryTest {
         startWithPermissionPending()
         assertEquals("ERROR:Wait for the media connection.", bridge.request("rtcCameraSwitch", "call"))
         assertEquals("OK", bridge.request("rtcClose", "call"))
+        `when`(host.checkSelfPermission(RECORD_AUDIO)).thenReturn(PERMISSION_GRANTED)
         bridge.microphonePermissionResult()
         advanceUntilIdle()
         assertEquals("Call ended.", state().getString("error"))
         assertFalse(state().getBoolean("microphoneEnabled"))
         assertEquals(0, state("other").length())
+        verify(host, never()).stopMicrophoneForCall()
         verify(host, never()).applicationContext
     }
 
@@ -176,6 +181,7 @@ class RealtimeBridgeRecoveryTest {
         assertEquals("Screen sharing audio/video could not start. Check capture and audio permissions.",
             state().getString("error"))
         verify(room.localParticipant, times(2)).setScreenShareEnabled(false)
+        verify(room.localParticipant).setScreenShareEnabled(eq(true), isNotNull())
         verify(room.localParticipant, never()).setCameraEnabled(anyBoolean())
         assertTrue(bridge.isConnected())
     }

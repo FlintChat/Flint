@@ -26,7 +26,10 @@ slint::slint! {
 }
 
 #[test]
-#[ignore = "requires QT_QPA_PLATFORM=offscreen and the Qt backend"]
+#[cfg_attr(
+    not(feature = "synthetic-media-tests"),
+    ignore = "requires QT_QPA_PLATFORM=offscreen and the Qt backend"
+)]
 fn native_regular_text_and_selectable_messages_have_consistent_weight() {
     assert_eq!(std::env::var("QT_QPA_PLATFORM").as_deref(), Ok("offscreen"));
     slint::BackendSelector::new().backend_name("qt".into()).select().unwrap();

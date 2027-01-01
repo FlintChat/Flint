@@ -3192,6 +3192,10 @@ mod preload_tests;
 #[path = "../tests/support/chat_state.rs"]
 mod state_tests;
 
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/chat_events.rs"]
+mod event_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

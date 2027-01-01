@@ -312,6 +312,8 @@ pub struct Hub {
     profile_image_pending: [AtomicU64; 2],
     profile_image_cancels: [Mutex<Option<CancellationToken>>; 2],
     profile_image_write: tokio::sync::Mutex<()>,
+    #[cfg(test)]
+    profile_write_ready: tokio::sync::Notify,
 }
 impl Hub {
     pub fn new(profile: PathBuf) -> Result<Arc<Self>, String> {
@@ -394,6 +396,8 @@ impl Hub {
             profile_image_pending: [AtomicU64::new(0), AtomicU64::new(0)],
             profile_image_cancels: [Mutex::new(None), Mutex::new(None)],
             profile_image_write: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            profile_write_ready: tokio::sync::Notify::new(),
         });
         hub.commands
             .set(command_lanes::Lanes::start(&hub))
@@ -704,6 +708,8 @@ impl Hub {
                 } else { None };
                 // Serialize PATCH requests and their user snapshots; an older upload
                 // cannot finish after a newer removal and restore the removed image.
+                #[cfg(test)]
+                hub.profile_write_ready.notify_one();
                 let _write = hub.profile_image_write.lock().await;
                 if hub.api.epoch() != epoch || hub.profile_image_intents[index].load(Ordering::Acquire) != intent {
                     return Ok::<_, String>(false);
@@ -4032,6 +4038,9 @@ mod android_attachment_tests;
 #[cfg(test)]
 #[path = "backend/stage_b_tests.rs"]
 mod stage_b_tests;
+#[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/profile_flow_tests.rs"]
+mod profile_flow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

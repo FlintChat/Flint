@@ -766,6 +766,50 @@ class FlintUiTest {
         compose.onNodeWithText("Voice or video call").assertDoesNotExist()
     }
 
+    @Test
+    fun blankCredentialsAreRejectedBeforeAnyLoginAttempt() {
+        val model = show(FlintState(restoring = false))
+        val username = compose.onAllNodes(hasSetTextAction())[0]
+        username.performTextReplacement("   ")
+        compose.onNodeWithText("Log in").performScrollTo().performClick()
+        compose.onNodeWithText("Enter your username.").assertExists()
+        username.performTextReplacement("sample")
+        compose.onNodeWithText("Log in").performClick()
+        compose.onNodeWithText("Enter your password.").assertExists()
+        compose.onNodeWithText("Enter your username.").assertDoesNotExist()
+        assertEquals(false, model.state.value.busy)
+        assertEquals(null, model.state.value.user)
+    }
+
+    @Test
+    fun registrationRejectsShortPasswordAndClearsItOnReturnToLogin() {
+        show(FlintState(restoring = false))
+        compose.onNodeWithText("Sign up").performScrollTo().performClick()
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextReplacement("sample")
+        fields[1].performTextInput("1234567")
+        compose.onNodeWithContentDescription("Show password").performClick()
+        fields[1].assertTextEquals("1234567")
+        compose.onNodeWithText("Create account").performScrollTo().performClick()
+        compose.onNodeWithText("Use at least 8 characters.").assertExists()
+        compose.onNodeWithText("Log in").performScrollTo().performClick()
+        fields[0].assertTextEquals("sample")
+        assertEquals("", fields[1].fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.onNodeWithContentDescription("Show password").assertExists()
+        compose.onNodeWithText("Use at least 8 characters.").assertDoesNotExist()
+    }
+
+    @Test
+    fun pendingLoginDisablesEditsAndSessionControls() {
+        show(FlintState(restoring = false, busy = true))
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onNodeWithTag("password").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Show password").assertIsNotEnabled()
+        compose.onNodeWithText("Remember me").assertIsNotEnabled()
+        compose.onNodeWithText("Logging in…").assertIsNotEnabled()
+        compose.onNodeWithText("Sign up").assertIsNotEnabled()
+    }
+
     private fun show(state: FlintState): FlintModel {
         val model = FlintModel(ApplicationProvider.getApplicationContext<Application>(), state)
         compose.setContent { FlintApp(model) {} }

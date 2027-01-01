@@ -54,16 +54,19 @@ class MessageNotifierTest {
         val manager = context.getSystemService(NotificationManager::class.java)
         val first = "replace-dm"
         val other = "independent-dm"
+        val control = "deleted-dm"
         fun active(tag: String) = manager.activeNotifications.singleOrNull { it.tag == tag }?.notification
         try {
             assertTrue(notifier.show(first, "Sam", "old", "first"))
             await { active(first)?.extras?.getString(Notification.EXTRA_TEXT) == "first" }
             assertTrue(notifier.show(other, "Alex", "other", "separate"))
+            assertTrue(notifier.show(control, "Lee", "control", "deleted"))
             assertTrue(notifier.show(first, null, "new", "replacement"))
             await { active(first)?.extras?.getString(Notification.EXTRA_TEXT) == "replacement" &&
-                active(other) != null }
+                active(other) != null && active(control) != null }
             val restored = MessageNotifier(context)
-            restored.removeDeleted(setOf("old"))
+            restored.removeDeleted(setOf("old", "control"))
+            await { active(control) == null }
             assertEquals("Flint", active(first)?.extras?.getString(Notification.EXTRA_TITLE))
             assertEquals("replacement", active(first)?.extras?.getString(Notification.EXTRA_TEXT))
             restored.removeDeleted(setOf("new"))
@@ -72,6 +75,7 @@ class MessageNotifierTest {
         } finally {
             notifier.cancel(first)
             notifier.cancel(other)
+            notifier.cancel(control)
         }
     }
 

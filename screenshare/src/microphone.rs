@@ -43,6 +43,8 @@ impl Tap {
 }
 
 pub struct Microphone {
+    #[cfg(test)]
+    initial_pcm: Arc<Mutex<Vec<Vec<i16>>>>,
     tap: Tap,
     selection: watch::Sender<Selection>,
     gain: Arc<AtomicU32>,
@@ -233,6 +235,10 @@ impl Microphone {
         let worker_stop = stop.clone();
         let processing = Arc::new(Mutex::new(crate::microphone_processing::Processor::default()));
         let worker_processing = processing.clone();
+        #[cfg(test)]
+        let initial_pcm = Arc::new(Mutex::new(Vec::new()));
+        #[cfg(test)]
+        let worker_pcm = initial_pcm.clone();
         let (ready, started) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             let mut ready = Some(ready);
@@ -267,6 +273,13 @@ impl Microphone {
                         let mut pcm:Vec<_>=bytes.chunks_exact(2).map(|b|i16::from_le_bytes([b[0],b[1]])).collect();
                         worker_tap.offer(&pcm);
                         worker_processing.lock().unwrap().process(&mut pcm)?;
+                        #[cfg(test)]
+                        if current.id == "owned-synthetic-sine" {
+                            let mut blocks = worker_pcm.lock().unwrap();
+                            if blocks.len() < 20 {
+                                blocks.push(pcm.clone());
+                            }
+                        }
                         scale(&mut pcm,f32::from_bits(worker_gain.load(Ordering::Acquire)));
                         let frame=AudioFrame{data:Cow::Owned(pcm),sample_rate:48000,num_channels:1,samples_per_channel:480};
                         if tokio::select!{biased;_=worker_stop.cancelled()=>true,_=settings.changed()=>true,r=source.capture_frame(&frame)=>r.is_err()}{break;}
@@ -296,6 +309,8 @@ impl Microphone {
             return Err(error);
         }
         Ok(Self {
+            #[cfg(test)]
+            initial_pcm,
             tap,
             selection,
             gain,
@@ -550,9 +565,8 @@ mod tests {
             audio_source::RtcAudioSource,
             audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions},
         };
-        // Compare against the same processed signal: AEC may change the raw
-        // tone's peak, but input gain must still scale its actual output.
-        let mut full_volume_peak = 0;
+        // AEC adapts separately in each session. Compare each native frame
+        // with that session's own post-AEC, pre-gain samples, including frame 0.
         for volume in [100.0, 0.0, 35.0] {
             let source = source();
             let track = livekit::track::LocalAudioTrack::create_audio_track(
@@ -564,7 +578,7 @@ mod tests {
                 48000,
                 1,
                 NativeAudioStreamOptions {
-                    queue_size_frames: Some(4),
+                    queue_size_frames: Some(64),
                 },
             );
             let stop = CancellationToken::new();
@@ -578,24 +592,31 @@ mod tests {
             .await
             .unwrap();
             microphone.muted(false);
+            let mut input_peak = 0;
             let mut peak = 0;
-            for _ in 0..20 {
+            for index in 0..20 {
                 let frame = tokio::time::timeout(std::time::Duration::from_secs(3), stream.next())
                     .await
                     .unwrap()
                     .unwrap();
-                for value in frame.data.iter() {
-                    peak = peak.max((*value as i32).abs());
+                let blocks = microphone.initial_pcm.lock().unwrap();
+                let input = &blocks[index];
+                assert_eq!(frame.data.len(), 480);
+                assert_eq!(input.len(), frame.data.len());
+                for (&before, &after) in input.iter().zip(frame.data.iter()) {
+                    input_peak = input_peak.max(i32::from(before).abs());
+                    let expected = (f64::from(before) * f64::from(volume) / 100.0).round() as i32;
+                    let actual = i32::from(after);
+                    assert!(
+                        (actual - expected).abs() <= if volume == 0.0 { 0 } else { 1 },
+                        "Initial {volume}% gain mismatch in frame {index}: {actual} vs {expected}"
+                    );
+                    peak = peak.max(actual.abs());
                 }
             }
-            if volume == 100.0 { full_volume_peak = peak; }
-            let expected = full_volume_peak as f32 * volume / 100.0;
-            assert!(
-                (peak as f32 - expected).abs() <= if volume == 0.0 { 0.0 } else { 4.0 },
-                "Initial{volume}% leaked full-volume PCM: peak{peak}"
-            );
+            assert!(input_peak > 500, "Synthetic input must be audible before gain");
             if volume > 0.0 {
-                assert!(peak > 500, "Owned tone must remain present at35%");
+                assert!(peak > 500, "Owned tone must remain present at {volume}%");
             }
             stop.cancel();
             drop(microphone);

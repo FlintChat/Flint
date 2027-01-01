@@ -233,10 +233,15 @@ jobs:
             exit 1
           fi
           cp "${coverage}" .sonar/backend-coverage.xml
+          cp "${RUNNER_TEMP}/backend-verification/backend-audit.xml" .sonar/backend-audit.xml
+          cp "${RUNNER_TEMP}/backend-verification/migrations.xml" .sonar/migrations.xml
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
+          from scripts.sonar_coverage_helpers import normalize_migrations, validate_backend_audit
 
+          validate_backend_audit(Path('.sonar/backend-audit.xml'), Path.cwd())
+          normalize_migrations(Path('.sonar/migrations.xml'), Path.cwd())
           report = Path('.sonar/backend-coverage.xml')
           tree = ET.parse(report)
           changed = 0
@@ -275,8 +280,12 @@ jobs:
             -m unittest discover -s deploy/flint-publisher -p test_native_publish.py -v
           python3 -m coverage run --append --branch --source=.github/scripts \
             -m unittest discover -s scripts/tests -p test_resolve_sonar_coverage.py
+          python3 -m coverage run --append --branch --source=.github/scripts \
+            -m unittest discover -s screenshare/scripts -p test_release_version.py
+          python3 -m coverage run --append --branch --source=.github/scripts \
+            -m unittest discover -s screenshare/scripts -p test_merge_gate.py
           python3 -m coverage xml \
-            --include=.github/scripts/release_gate.py,.github/scripts/resolve_sonar_coverage.py,scripts/sonar_coverage_helpers.py,deploy/flint-publisher/native-publish.py \
+            --include=.github/scripts/release_gate.py,.github/scripts/resolve_sonar_coverage.py,.github/scripts/release_version.py,.github/scripts/merge_gate.py,scripts/sonar_coverage_helpers.py,deploy/flint-publisher/native-publish.py \
             -o .sonar/ci-python-coverage.xml
           test -s .sonar/ci-python-coverage.xml
 
@@ -293,7 +302,7 @@ jobs:
           set -euo pipefail
           missing=()
           reports=()
-          if [ "${BACKEND_REQUIRED:-false}" = true ]; then reports+=(.sonar/backend-coverage.xml); fi
+          if [ "${BACKEND_REQUIRED:-false}" = true ]; then reports+=(.sonar/backend-coverage.xml .sonar/backend-audit.xml .sonar/migrations.xml); fi
           if [ "${SCREENSHARE_REQUIRED:-false}" = true ]; then reports+=(.sonar/rust-coverage.lcov .sonar/native-file-drop.llvm-cov.txt .sonar/compile_commands.json); fi
           for report in "${reports[@]}"; do
             if [ ! -s "$report" ]; then missing+=("$report"); fi
@@ -323,7 +332,7 @@ jobs:
           extra=''
           python_reports=''
           if [ -f .sonar/backend-coverage.xml ]; then
-            python_reports='.sonar/backend-coverage.xml'
+            python_reports='.sonar/backend-coverage.xml,.sonar/backend-audit.xml,.sonar/migrations.xml'
           fi
           if [ -f .sonar/ci-python-coverage.xml ]; then
             python_reports="${python_reports:+${python_reports},}.sonar/ci-python-coverage.xml"

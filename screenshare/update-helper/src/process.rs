@@ -1147,6 +1147,10 @@ pub fn wait_owner_ready(
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/support/restart_capture.rs"]
+mod restart_capture;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -279,11 +279,21 @@ async fn stalled_body_expires_after_thirty_seconds_and_releases_the_single_downl
                 value = &mut download => panic!("early completion: {:?}", value.err()),
             }
             tokio::time::pause();
+            let latest = tokio::time::Instant::now() + Duration::from_secs(31);
             tokio::time::advance(Duration::from_secs(29)).await;
             assert!(futures_util::poll!(&mut download).is_pending());
-            tokio::time::advance(Duration::from_secs(2)).await;
-            let error = download.await.unwrap_err();
+            // A paused runtime can advance to the next timer whenever all tasks are idle.
+            // Bound that advance independently of the client's own body timeout.
+            let result = tokio::time::timeout_at(latest, download).await;
+            let completed = tokio::time::Instant::now();
             tokio::time::resume();
+            let error = result
+                .expect("stalled body exceeded 31 seconds")
+                .unwrap_err();
+            assert!(
+                completed <= latest,
+                "download finished after its upper bound"
+            );
             assert_eq!(error.code, "network");
             assert!(error.message.contains("stopped making progress"));
         }

@@ -34,11 +34,31 @@ On c5b9cb0e the repeated Windows suite exited 0 and Ruff exited 0. Expected reje
       "platform": "Linux",
       "kind": "automated",
       "area": "backend",
-      "command": "python -m unittest discover -s server/scripts/backend_audit",
-      "environment": "Ubuntu, backend verification workflow on c5b9cb0e, job exit 0.",
+      "command": "uv run --project server --no-sync python -m coverage run --source=server/scripts/backend_audit -m unittest discover -s server/scripts/backend_audit",
+      "environment": "Ubuntu 24.04 from repository root on e63c6d09, COVERAGE_RCFILE=${GITHUB_WORKSPACE}/server/scripts/backend_audit/coverage.ini and COVERAGE_FILE=${RUNNER_TEMP}/backend-audit.coverage. 55 passed in 2.412s, exit 0.",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53210683314/job/164778591067"
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53213140010/job/164786410374"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "uv run --project server --no-sync python -m coverage combine",
+      "environment": "Ubuntu 24.04 from repository root on e63c6d09, COVERAGE_RCFILE=${GITHUB_WORKSPACE}/server/scripts/backend_audit/coverage.ini and COVERAGE_FILE=${RUNNER_TEMP}/backend-audit.coverage. Exit 0.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53213140010/job/164786410374"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "backend",
+      "command": "uv run --project server --no-sync python -m coverage xml --omit='*/test_*.py' -o \"${RUNNER_TEMP}/orbitchat-backend-reports/backend-audit.xml\"",
+      "environment": "Ubuntu 24.04 from repository root on e63c6d09, COVERAGE_RCFILE=${GITHUB_WORKSPACE}/server/scripts/backend_audit/coverage.ini and COVERAGE_FILE=${RUNNER_TEMP}/backend-audit.coverage. Exit 0.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53213140010/job/164786410374"
     }
   ],
   "limitations": [

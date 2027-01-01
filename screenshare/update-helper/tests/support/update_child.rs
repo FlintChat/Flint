@@ -34,7 +34,7 @@ fn main() {
         "--timeout" => {
             let lock = fs::File::create(root.join("timeout-lock")).unwrap();
             lock.lock().unwrap();
-            fs::write(root.join("lock-acquired"), b"").unwrap();
+            fs::write(root.join("lock-acquired"), std::process::id().to_string()).unwrap();
             std::io::stdout().write_all(&[b'o'; 8192]).unwrap();
             std::io::stderr().write_all(&[b'e'; 8192]).unwrap();
             std::thread::sleep(Duration::from_secs(8));

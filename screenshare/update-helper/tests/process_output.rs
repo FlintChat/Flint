@@ -356,6 +356,22 @@ fn timeout_reaps_the_child_with_open_pipes_before_the_next_command() {
         dir.path().join("lock-acquired").is_file(),
         "fixture did not acquire its lock before timeout"
     );
+    let pid: u32 = fs::read_to_string(dir.path().join("lock-acquired"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_ne!(pid, std::process::id());
+    #[cfg(target_os = "linux")]
+    {
+        // A zombie has released its file lock but still has a proc entry.
+        // Fail on inaccessible procfs rather than mistaking it for reaping.
+        assert!(Path::new("/proc/self/stat").is_file());
+        assert_eq!(
+            fs::metadata(format!("/proc/{pid}")).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound,
+            "timed-out fixture was not reaped"
+        );
+    }
     let lock = fs::File::open(dir.path().join("timeout-lock")).unwrap();
     lock.try_lock()
         .expect("timed-out child still holds the lock");

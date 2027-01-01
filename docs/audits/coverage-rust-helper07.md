@@ -6,6 +6,8 @@ The Windows process_output suite went from 2 to 11 passing tests. Matching libra
 
 First Linux support run failed while reading the newly spawned owner profile. The revised fixture requires the owned child to acknowledge an input byte sequence before checking its process environment. A bounded handshake replaces assumptions about scheduler timing. The production context check remains single-shot.
 
+[Linux support](https://github.com/FlintChat/Flint/actions/runs/53161649284/job/164623481538) then passed all five restart context cases. Addressed the CodeRabbit follow-up by recording the fixture PID under the lock and checking for a missing Linux proc entry after timeout. A terminated zombie releases its lock but retains that entry.
+
 ## Test Evidence
 
 ```json
@@ -64,6 +66,26 @@ First Linux support run failed while reading the newly spawned owner profile. Th
       "source": "self-reported",
       "artifact": "https://github.com/FlintChat/Flint/actions/runs/53160971917/job/164621208583",
       "reason": "Four Linux context cases passed. Live profile acquisition failed before the explicit readiness handshake was added."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 llvm-cov --locked --offline --manifest-path screenshare/Cargo.toml -p orbitchat-update --test process_output --lcov --output-path E:/Temp/helper07-evidence/reaping.lcov",
+      "environment": "Windows MSVC after PID checks, 11 passed. Linux-only reaping assertion pending.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "E:/Temp/helper07-evidence/reaping.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 test --workspace --exclude screenshare --locked --manifest-path screenshare/Cargo.toml --all-targets",
+      "environment": "Ubuntu 24.04 on de093e67, includes 5 passing profile capture tests",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53161649284/job/164623481538"
     }
   ],
   "limitations": [

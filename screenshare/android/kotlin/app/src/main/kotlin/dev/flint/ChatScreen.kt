@@ -162,7 +162,15 @@ internal fun ChatScreen(state: FlintState, model: FlintModel) {
     }
 }
 
-private fun sameMessageGroup(first: ChatMessage, second: ChatMessage?) =
+internal val FlintState.canRecordVoice get() = !sendingHere && !importingHere && draft.editing.isBlank()
+internal val FlintState.canAttachFiles get() = canRecordVoice && draft.files.none(StagedFile::recordedVoice)
+internal val FlintState.canSendDraft get() =
+    !sendingHere && !importingHere && (draft.text.isNotBlank() || draft.files.isNotEmpty())
+
+internal fun shouldFollowMessage(firstVisible: Int, previous: String?, message: ChatMessage, userId: String?) =
+    firstVisible <= 1 || previous != null && message.author == userId
+
+internal fun sameMessageGroup(first: ChatMessage, second: ChatMessage?) =
     second != null && first.author == second.author && first.time.take(16) == second.time.take(16)
 
 private data class MessageHighlight(val id: String, val revision: Int)
@@ -216,7 +224,7 @@ private fun ConversationView(state: FlintState, model: FlintModel, palette: Chat
         val previous = lastSeenNewest
         if (previous == message.id) return@LaunchedEffect
         lastSeenNewest = message.id
-        if (list.firstVisibleItemIndex <= 1 || previous != null && message.author == state.user?.id) list.scrollToItem(0)
+        if (shouldFollowMessage(list.firstVisibleItemIndex, previous, message, state.user?.id)) list.scrollToItem(0)
     }
     LaunchedEffect(state.searchTarget, reversed) {
         if (state.searchTarget.isNotBlank()) {
@@ -433,7 +441,7 @@ private fun MessageRow(
     }
 }
 
-private fun List<Attachment>.replyMedia() = firstOrNull { it.image || it.video }
+internal fun List<Attachment>.replyMedia() = firstOrNull { it.image || it.video }
 
 @Composable
 private fun MessageQuote(
@@ -455,7 +463,7 @@ private fun MessageQuote(
     }
 }
 
-private fun replyMediaLabel(media: Attachment) = if (media.video) "Video" else "Photo"
+internal fun replyMediaLabel(media: Attachment) = if (media.video) "Video" else "Photo"
 
 @Composable
 private fun ReplyThumbnail(media: Attachment, model: FlintModel, palette: ChatPalette) {
@@ -577,7 +585,7 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
     var attach by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
     var startedAt by remember { mutableLongStateOf(0L) }
-    val canRecord = !state.sendingHere && !state.importingHere && state.draft.editing.isBlank()
+    val canRecord = state.canRecordVoice
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && canRecord && state.page == Page.Chats) recording = CompletableDeferred()
         else if (!granted) model.microphonePermissionDenied()
@@ -644,11 +652,10 @@ private fun Composer(state: FlintState, model: FlintModel, palette: ChatPalette)
                 RecordingBar(startedAt, palette, cancel = { request.complete(false) }, stop = { request.complete(true) })
             }
             val shape = RoundedCornerShape(22.dp)
-            val canSend = !state.sendingHere && !state.importingHere && (draft.text.isNotBlank() || draft.files.isNotEmpty())
+            val canSend = state.canSendDraft
             if (request == null) Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).padding(vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                val canAttach = draft.editing.isBlank() && !state.sendingHere && !state.importingHere &&
-                    draft.files.none(StagedFile::recordedVoice)
+                val canAttach = state.canAttachFiles
                 Box {
                     FlintAction({ attach = true }, Modifier.size(48.dp), enabled = canAttach) {
                         Box(Modifier.size(32.dp).clip(CircleShape)

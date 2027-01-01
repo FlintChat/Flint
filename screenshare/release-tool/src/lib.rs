@@ -1019,3 +1019,7 @@ pub fn publish_platforms(
     orbitchat_update_core::release_fs::sync(&root)?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../tests/support/publication_helpers.rs"]
+mod coverage_tests;

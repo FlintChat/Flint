@@ -1649,13 +1649,21 @@ mod tests {
                     })
                     .unwrap();
             }
-            for _ in 0..30 {
-                std::thread::sleep(Duration::from_millis(50));
+            // Loading includes a worker-thread FFmpeg round trip. Pump the UI
+            // until the preview settles or the decoder's preview budget expires.
+            let started = Instant::now();
+            let deadline = started + Duration::from_secs(8);
+            loop {
                 slint::platform::update_timers_and_animations();
-                if app.get_media_open() && !app.get_media_loading() {
+                if (app.get_media_open() && !app.get_media_loading())
+                    || !app.get_media_error().is_empty()
+                    || Instant::now() >= deadline
+                {
                     break;
                 }
+                std::thread::sleep(Duration::from_millis(16));
             }
+            eprintln!("preview elapsed={:?}", started.elapsed());
             eprintln!("attachment_runtime kind={} cached={cached} open={} loading={} error={} saves={} fetches={}",
                 kind(path), app.get_media_open(), app.get_media_loading(), app.get_media_error(), saved.get(), requested.get());
             assert!(app.get_media_open(), "preview must open");

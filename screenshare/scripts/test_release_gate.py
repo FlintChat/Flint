@@ -1,5 +1,9 @@
 import importlib.util
+import io
 import json
+import subprocess
+from contextlib import redirect_stdout
+from urllib.error import URLError
 import tempfile
 import unittest
 from pathlib import Path
@@ -206,6 +210,167 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn(thumb, config)
         self.assertNotIn("SIGNING_CERTIFICATE_THUMBPRINT: 3D7149FD66EA7AE23FA2EFFFC65DD20708064832", smoke)
 
+
+
+class ReleaseCommandTests(unittest.TestCase):
+    """Run the real gate against local git history and in-memory HTTP responses."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.git("init", "-q")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("config", "user.name", "Test")
+        self.git("config", "commit.gpgsign", "false")
+        source = self.repo / "server" / "api.py"
+        source.parent.mkdir()
+        source.write_text("pass", encoding="utf-8")
+        self.git("add", "server/api.py")
+        self.git("commit", "-qm", "base")
+        self.sha = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/remotes/origin/main", self.sha)
+        self.output = self.repo / "outputs"
+        self.pull = {
+            **ReleaseGateTests._verify_pull(),
+            "merged_at": "2026-12-30T12:00:00Z",
+            "merge_commit_sha": self.sha,
+            "base": {"ref": "main"},
+        }
+        self.pull["head"]["repo"] = {"full_name": gate.REPOSITORY}
+        self.runs = [
+            {
+                **ReleaseGateTests._run(name),
+                "event": "pull_request",
+                "head_sha": "b" * 40,
+                "repository": {"full_name": gate.REPOSITORY},
+                "head_repository": {"full_name": gate.REPOSITORY},
+                "path": f".github/workflows/{file}.yml",
+            }
+            for name, file in [
+                ("Backend", "backend"), ("Integration", "integration"),
+                ("Test evidence structure", "test-evidence"),
+            ]
+        ]
+        self.responses = {
+            f"/commits/{self.sha}/pulls": [{"number": None}, {"number": 442}],
+            "/pulls/442": self.pull,
+            "/actions/runs?head_sha=" + "b" * 40 + "&per_page=100": {
+                "total_count": len(self.runs), "workflow_runs": self.runs,
+            },
+        }
+        self.argv = [
+            "verify", "--repo", str(self.repo), "--repository", gate.REPOSITORY,
+            "--ref", "refs/heads/main", "--sha", self.sha, "--token", "offline",
+            "--output", str(self.output),
+        ]
+        transport = patch.object(gate, "urlopen", side_effect=self.respond)
+        self.http = transport.start()
+        self.addCleanup(transport.stop)
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.repo, text=True).strip()
+
+    def respond(self, request, timeout):
+        base = "https://api.github.com/repos/FlintChat/Flint"
+        self.assertTrue(request.full_url.startswith(base))
+        self.assertEqual(request.get_header("Authorization"), "Bearer offline")
+        self.assertGreater(timeout, 0)
+        data = self.responses[request.full_url.removeprefix(base)]
+        return io.BytesIO(json.dumps(data).encode())
+
+    def test_initial_scope_and_verified_outputs_match_the_actual_checkout(self):
+        with redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(gate.main(["scope", "--repo", str(self.repo), "--sha", self.sha]), 0)
+        scope = json.loads(stdout.getvalue())
+        self.assertEqual(scope["paths"], ["server/api.py"])
+        self.assertTrue(scope["backend"])
+        self.assertFalse(scope["release"])
+        self.http.assert_not_called()
+        self.output.write_text("preserved=1\n", encoding="utf-8")
+        with redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(gate.main(self.argv), 0)
+        result = json.loads(stdout.getvalue())
+        outputs = dict(line.split("=", 1) for line in self.output.read_text().splitlines())
+        self.assertEqual(outputs["preserved"], "1")
+        self.assertEqual(outputs["source_sha"], "b" * 40)
+        self.assertEqual(outputs["release_sha"], self.sha)
+        self.assertEqual(outputs["backend"], "true")
+        self.assertEqual(outputs["release"], "false")
+        self.assertEqual(json.loads(outputs["paths"]), ["server/api.py"])
+        self.assertEqual(json.loads(outputs["checks"]), {
+            "Backend": "success", "Integration": "success", "Test evidence structure": "success",
+        })
+        self.assertEqual(result["checks"], json.loads(outputs["checks"]))
+        self.assertEqual(result["pr"], 442)
+        self.assertNotIn("offline", self.output.read_text())
+
+    def test_invalid_cli_identity_and_outdated_checkout_never_reach_the_api(self):
+        for option, value, reason in [
+            ("--token", "", "GITHUB_TOKEN"), ("--repository", "owner/fork", "only for"),
+            ("--ref", "refs/heads/other", "only from"), ("--sha", "a" * 39, "lowercase"),
+            ("--sha", "G" * 40, "lowercase"), ("--sha", "a" * 40, "origin/main"),
+        ]:
+            with self.subTest(option=option, value=value):
+                with self.assertRaisesRegex(gate.GateError, reason):
+                    gate.main([*self.argv, option, value])
+        self.git("commit", "--allow-empty", "-qm", "advanced")
+        with self.assertRaisesRegex(gate.GateError, "origin/main"):
+            gate.main([*self.argv, "--sha", self.git("rev-parse", "HEAD")])
+        self.http.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_merged_pr_must_be_unique_trusted_and_bound_to_this_main_commit(self):
+        for field, value in [
+            ("merged_at", None), ("base", {"ref": "other"}), ("merge_commit_sha", "d" * 40),
+            ("user", {"login": "outside"}), ("head", {"repo": {"full_name": "other/fork"}}),
+        ]:
+            with self.subTest(field=field), patch.dict(self.pull, {field: value}):
+                with self.assertRaisesRegex(gate.GateError, "found 0"):
+                    gate.main(self.argv)
+        self.responses[f"/commits/{self.sha}/pulls"].append({"number": 443})
+        self.responses["/pulls/443"] = {**self.pull, "number": 443}
+        with self.assertRaisesRegex(gate.GateError, "found 2"):
+            gate.main(self.argv)
+        self.assertFalse(self.output.exists())
+
+    def test_malformed_pr_head_prevents_workflow_lookup(self):
+        self.pull["head"]["sha"] = "invalid"
+        with self.assertRaisesRegex(gate.GateError, "head SHA is invalid"):
+            gate.main(self.argv)
+        self.assertEqual(self.http.call_count, 2)
+        self.assertFalse(self.output.exists())
+
+    def test_foreign_or_unrelated_success_cannot_satisfy_backend(self):
+        for field, value in [
+            ("event", "push"), ("head_sha", self.sha), ("path", ".github/workflows/other.yml"),
+            ("repository", {"full_name": "outside/repo"}),
+            ("head_repository", {"full_name": "outside/repo"}),
+            ("head_branch", "other"), ("pull_requests", [{"number": 443}]),
+        ]:
+            with self.subTest(field=field), patch.dict(self.runs[0], {field: value}):
+                with self.assertRaisesRegex(gate.GateError, '"Backend": "missing"'):
+                    gate.main(self.argv)
+        self.assertFalse(self.output.exists())
+
+    def test_incomplete_run_list_or_transport_failure_cannot_create_outputs(self):
+        for data in self.responses.values():
+            if "total_count" in data:
+                data["total_count"] += 1
+        with self.assertRaisesRegex(gate.GateError, "Incomplete Actions"):
+            gate.main(self.argv)
+        self.http.side_effect = URLError("unavailable")
+        with self.assertRaisesRegex(gate.GateError, "GitHub API request failed"):
+            gate.main(self.argv)
+        self.assertFalse(self.output.exists())
+
+    def test_in_progress_check_with_no_wait_budget_blocks_without_sleep(self):
+        self.runs[0].update(status="in_progress", conclusion=None)
+        with patch.object(gate.time, "sleep") as pause:
+            with self.assertRaisesRegex(gate.GateError, "not green"):
+                gate.main(self.argv)
+            pause.assert_not_called()
+        self.assertFalse(self.output.exists())
 
 
 if __name__ == "__main__":

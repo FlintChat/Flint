@@ -55,6 +55,28 @@ class SonarCoverageHelperTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
             self.assertIn("clang++", output_path.read_text(encoding="utf-8"))
 
+    def test_cli_refuses_in_place_compilation_database_and_keeps_raw_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = Path(tmp) / "compile_commands.json"
+            content = '[{"arguments":["clang++","-c","drop.cpp","-o","drop.o"]}]'
+            raw.write_text(content, encoding="utf-8")
+            with patch.object(sys, "argv", ["helper", "filter-compile-commands", str(raw), str(raw)]):
+                with self.assertRaisesRegex(ValueError, "must be different"):
+                    main()
+            self.assertEqual(raw.read_text(encoding="utf-8"), content)
+
+    def test_cli_invalid_second_report_prevents_partial_jacoco_rewrite(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            report = source / "first.xml"
+            content = '<report><package name="external"><sourcefile name="Unknown.kt"/></package></report>'
+            report.write_text(content, encoding="utf-8")
+            argv = ["helper", "prune-jacoco", "--source-root", tmp, str(report), tmp]
+            with patch.object(sys, "argv", argv):
+                with self.assertRaisesRegex(ValueError, "regular file"):
+                    main()
+            self.assertEqual(report.read_text(encoding="utf-8"), content)
+
     def test_cli_prunes_jacoco_with_validated_directory_root(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

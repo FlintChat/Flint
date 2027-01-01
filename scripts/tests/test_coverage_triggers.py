@@ -84,6 +84,24 @@ class CoverageProducerTriggerTests(unittest.TestCase):
         self.assertEqual(labels, ['"org.opencontainers.image.revision=${revision}"'] * 4)
         self.assertIn("ref: ${{ github.event.pull_request.head.sha || github.sha }}", checkout)
 
+    def test_compile_only_job_cannot_claim_the_android_test_runtime_cache(self):
+        def primary_and_fallbacks(name):
+            workflow = Path(f".github/workflows/{name}.yml").read_text(encoding="utf-8")
+            restore = workflow.split("id: gradle-cache", 1)[1].split("      - name:", 1)[0]
+            key = next(line.strip()[5:] for line in restore.splitlines() if line.strip().startswith("key: "))
+            restore_keys = restore.split("restore-keys: |", 1)[1].splitlines()
+            fallbacks = [line.strip() for line in restore_keys if line.strip()]
+            self.assertIn("steps.gradle-cache.outputs.cache-primary-key", workflow)
+            return key, fallbacks
+
+        runtime, fallbacks = primary_and_fallbacks("android")
+        compiler, _ = primary_and_fallbacks("codeql")
+        self.assertNotEqual(runtime, compiler)
+        self.assertIn("hashFiles(", runtime)
+        self.assertTrue(runtime.startswith(fallbacks[0]))
+        self.assertFalse(compiler.startswith(fallbacks[0]))
+        self.assertTrue(any(compiler.startswith(prefix) for prefix in fallbacks[1:]))
+
     def test_cache_save_conditions_cover_main_integration_pr_and_manual_dispatch(self):
         for path in (".github/workflows/android.yml", ".github/workflows/screenshare.yml"):
             text = Path(path).read_text(encoding="utf-8")

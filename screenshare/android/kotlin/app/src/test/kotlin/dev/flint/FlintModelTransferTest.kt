@@ -238,15 +238,24 @@ class FlintModelTransferTest {
                 "abc".byteInputStream()
             }
             model.receiveShare(IncomingShare("old", listOf(uri), "text/plain"))
+            val original = model.state.value.draft
+            val scope = model.viewModelScope.coroutineContext[Job]!!
+            val running = scope.children.toSet()
             model.shareWith(chat.person)
             val replacement = IncomingShare("next", emptyList(), "text/plain")
-            try {
+            val importJob = try {
                 entered.await()
+                val job = scope.children.single { it !in running }
+                assertEquals(chat.person.id, model.state.value.shareRecipient)
                 model.receiveShare(replacement)
+                job
             } finally { release.countDown() }
+            importJob.join()
+            assertTrue(importJob.isCancelled)
             assertSame(replacement, model.state.value.share)
             assertNull(model.state.value.shareRecipient)
-            assertTrue(model.state.value.draft.files.isEmpty())
+            assertEquals(original, model.state.value.draft)
+            assertTrue(imports.isEmpty())
         }
         assertTrue(imports.isEmpty())
     }

@@ -9,8 +9,9 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Per-call Android MediaCodec factories and bounded GPU readback workers. */
 internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) -> Unit, local: (ByteArray) -> Unit,
-    private val diagnostics: CleanupDiagnostics = CleanupDiagnostics()) {
-    private val root = EglBase.create()
+    private val diagnostics: CleanupDiagnostics = CleanupDiagnostics(),
+    private val root: EglBase = EglBase.create(),
+    createWorkerEgl: (EglBase.Context) -> EglBase = { EglBase.create(it, EglBase.CONFIG_PIXEL_BUFFER) }) {
     val context: EglBase.Context get() = root.eglBaseContext
     fun rootEgl(): EglBase = root
     val encoderFactory: VideoEncoderFactory = object : VideoEncoderFactory {
@@ -30,8 +31,8 @@ internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) 
     private val workers = AtomicInteger(2)
     private val framePool = FramePool()
     private fun workerClosed() { if (workers.decrementAndGet() == 0) root.release() }
-    private val remoteWorker = GpuFrames("flint-video-receive", context, 960, 540, 16, remote, ::workerClosed, diagnostics, framePool)
-    private val localWorker = GpuFrames("flint-video-preview", context, 480, 270, 100, local, ::workerClosed, diagnostics)
+    private val remoteWorker = GpuFrames("flint-video-receive", context, 960, 540, 16, remote, ::workerClosed, diagnostics, createWorkerEgl, framePool)
+    private val localWorker = GpuFrames("flint-video-preview", context, 480, 270, 100, local, ::workerClosed, diagnostics, createWorkerEgl)
     fun receive(frame: VideoFrame) = remoteWorker.offer(frame)
     fun recycleFrame(buffer: ByteArray) = framePool.recycle(buffer)
     fun preview(frame: VideoFrame) = localWorker.offer(frame)
@@ -48,7 +49,7 @@ internal class AndroidVideoEngine @JvmOverloads constructor(remote: (ByteArray) 
 private class GpuFrames(name: String, shared: EglBase.Context, private val width: Int,
     private val height: Int, private val intervalMs: Long, private val emit: (ByteArray) -> Unit,
     private val finished: () -> Unit, private val diagnostics: CleanupDiagnostics,
-    private val pool: FramePool? = null) {
+    createWorkerEgl: (EglBase.Context) -> EglBase, private val pool: FramePool? = null) {
     private val lock = Any()
     private var pending: VideoFrame? = null
     private var scheduled = false
@@ -64,7 +65,11 @@ private class GpuFrames(name: String, shared: EglBase.Context, private val width
     private val draw = Runnable { renderLatest() }
     init { handler.post {
         try {
-            egl = EglBase.create(shared, EglBase.CONFIG_PIXEL_BUFFER).apply { createDummyPbufferSurface(); makeCurrent() }
+            // Keep ownership even when surface initialization fails before rendering.
+            val workerEgl = createWorkerEgl(shared)
+            egl = workerEgl
+            workerEgl.createDummyPbufferSurface()
+            workerEgl.makeCurrent()
             drawer = GlRectDrawer(); frames = VideoFrameDrawer()
             target = GlTextureFrameBuffer(GLES20.GL_RGBA).apply { setSize(this@GpuFrames.width, this@GpuFrames.height) }
         } catch (failure: Exception) { android.util.Log.e("FlintVideo", "GPU initialization failed: ${failure.javaClass.simpleName}: ${failure.message}") }

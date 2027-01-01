@@ -10,18 +10,22 @@ import org.mockito.Mockito.*
 
 /** Real engine/worker close methods, detached synthetic resources; no constructor/EGL/host GPU. */
 class VideoEngineCleanupTest {
-    private class Egl(private val close: () -> Unit) : EglBase {
+    internal class Egl(
+        private val context: EglBase.Context? = null,
+        private val current: () -> Unit = {},
+        private val close: () -> Unit
+    ) : EglBase {
         override fun release() = close()
         override fun createSurface(surface: android.view.Surface) {}
         override fun createSurface(surface: android.graphics.SurfaceTexture) {}
         override fun createDummyPbufferSurface() {}
         override fun createPbufferSurface(width: Int, height: Int) {}
-        override fun getEglBaseContext(): EglBase.Context? = null
+        override fun getEglBaseContext(): EglBase.Context? = context
         override fun hasSurface() = false
         override fun surfaceWidth() = 0
         override fun surfaceHeight() = 0
         override fun releaseSurface() {}
-        override fun makeCurrent() {}
+        override fun makeCurrent() = current()
         override fun detachCurrent() {}
         override fun swapBuffers() {}
         override fun swapBuffers(timestamp: Long) {}

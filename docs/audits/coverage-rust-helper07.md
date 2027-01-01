@@ -1,6 +1,6 @@
 ## Summary
 
-Run real disposable child processes to check owner callbacks, timeout cleanup, stale startup acknowledgments and invalid paired trust identities. Nine new tests. Follow-up review added independent PID checks, bounded readiness and a file lock probe after timeout. A controlled mutation allowing non-hex characters failed two runs with exit 101, then the original production file was restored and checked.
+Run real disposable child processes to check owner callbacks, timeout cleanup, stale startup acknowledgments and invalid paired trust identities. Nine new cross-platform cases plus five Linux tests covering owned restart context capture, wrong user and image, profile restrictions, allowed environment encoding and service origins. Linux cases read only a temporary child created with env_clear. No elevated restart is invoked. Follow-up review added independent PID checks, bounded readiness and a file lock probe after timeout. A controlled mutation allowing non-hex characters failed two runs with exit 101, then the original production file was restored and checked.
 
 The Windows process_output suite went from 2 to 11 passing tests. Matching library tests added 8 more passes. Focused process.rs counters increased from 64 to 239 hits out of 336. Combining matching unit and integration test line sets gives 232 to 285 previously measurable product lines, a net 53. These local line sets are not an overall Sonar result.
 
@@ -35,6 +35,17 @@ The Windows process_output suite went from 2 to 11 passing tests. Matching libra
       "kind": "automated",
       "area": "integration",
       "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p orbitchat-update --test process_output",
+      "environment": "GitHub Actions ubuntu-24.04",
+      "result": "NOT RUN",
+      "source": "self-reported",
+      "artifact": "none before PR creation",
+      "reason": "Linux runner required. See the attached PR checks for hosted results."
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p orbitchat-update --lib process::restart_capture::",
       "environment": "GitHub Actions ubuntu-24.04",
       "result": "NOT RUN",
       "source": "self-reported",

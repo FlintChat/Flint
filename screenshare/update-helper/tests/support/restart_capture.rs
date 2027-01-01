@@ -58,6 +58,7 @@ fn uid() -> u32 {
 }
 
 fn directory(root: &Path) -> PathBuf {
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
     let dir = scoped_profile_directory(root, "work", &API.parse().unwrap()).unwrap();
     fs::create_dir_all(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();

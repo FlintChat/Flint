@@ -172,3 +172,182 @@ fn upload_failures_have_scoped_messages_and_bounded_retry_delays() {
     assert_eq!(invalid.retry_after_seconds, None);
     assert_eq!(invalid.code, "request_failed");
 }
+
+struct DownloadServer {
+    api: ApiClient,
+    calls: Arc<std::sync::atomic::AtomicUsize>,
+    job: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for DownloadServer {
+    fn drop(&mut self) {
+        self.job.abort();
+    }
+}
+
+impl DownloadServer {
+    async fn start(metadata: Value, status: StatusCode, body: &'static str, range: bool) -> Self {
+        use axum::{routing::get, Json, Router};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = calls.clone();
+        let app = Router::new()
+            .route(
+                "/api/v1/uploads/{id}",
+                get(move || async move { Json(metadata) }),
+            )
+            .route(
+                "/api/v1/uploads/{id}/content",
+                get(move || async move {
+                    count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let mut headers = axum::http::HeaderMap::new();
+                    if range {
+                        headers.insert(header::CONTENT_RANGE, "bytes 0-2/3".parse().unwrap());
+                    }
+                    (status, headers, body)
+                }),
+            );
+        let job = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let api = ApiClient::new(
+            Endpoints::new(&format!("http://{addr}/api/v1/"), true).unwrap(),
+            Arc::new(MemoryVault::default()),
+        )
+        .unwrap();
+        api.state.lock().await.token = Some("test-session".into());
+        Self { api, calls, job }
+    }
+
+    fn count(&self) -> usize {
+        self.calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+fn metadata(id: Uuid) -> Value {
+    serde_json::json!({"id":id,"state":"ready","actual_size":3,"filename":"clip.OGG",
+        "checksum_sha256":upload().checksum_sha256.unwrap().to_uppercase()})
+}
+
+#[tokio::test]
+async fn metadata_identity_state_size_and_checksum_are_verified_before_requesting_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = Uuid::new_v4();
+    for (field, invalid, expected) in [
+        ("id", serde_json::json!(Uuid::new_v4()), "media_identity"),
+        ("state", serde_json::json!("scanning"), "media_identity"),
+        ("actual_size", Value::Null, "media_size"),
+        ("checksum_sha256", Value::Null, "media_checksum"),
+        (
+            "checksum_sha256",
+            serde_json::json!("z".repeat(64)),
+            "media_checksum",
+        ),
+    ] {
+        let mut meta = metadata(id);
+        meta[field] = invalid;
+        let server = DownloadServer::start(meta, StatusCode::OK, "abc", false).await;
+        let err = server
+            .api
+            .download_verified_file(
+                id,
+                Some(dir.path()),
+                CancellationToken::new(),
+                Arc::new(|_, _| panic!("unverified download progress")),
+            )
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err.code, expected, "invalid {field}");
+        assert_eq!(server.count(), 0);
+        assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+    }
+}
+
+#[tokio::test]
+async fn verified_save_uses_the_requested_directory_and_confirms_exact_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = Uuid::new_v4();
+    let server = DownloadServer::start(metadata(id), StatusCode::OK, "abc", false).await;
+    let progress = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = progress.clone();
+    let output = server
+        .api
+        .download_verified_file(
+            id,
+            Some(dir.path()),
+            CancellationToken::new(),
+            Arc::new(move |n, total| record.lock().unwrap().push((n, total))),
+        )
+        .await
+        .unwrap();
+    let events = progress.lock().unwrap();
+    assert_eq!(events.first(), Some(&(0, Some(3))));
+    assert_eq!(events.last(), Some(&(3, Some(3))));
+    assert_eq!(server.count(), 1);
+    assert_eq!(output.bytes, 3);
+    assert_eq!(output.file.path().parent(), Some(dir.path()));
+    assert_eq!(output.file.path().extension().unwrap(), "ogg");
+    assert_eq!(fs::read(output.file.path()).unwrap(), b"abc");
+}
+
+#[tokio::test]
+async fn verified_save_rejects_partial_responses_and_cleans_up_changed_bytes() {
+    let id = Uuid::new_v4();
+    for (status, body, range, code) in [
+        (StatusCode::PARTIAL_CONTENT, "abc", false, "media_size"),
+        (StatusCode::OK, "abc", true, "media_size"),
+        (StatusCode::OK, "a", false, "media_size"),
+        (StatusCode::OK, "abd", false, "media_integrity"),
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            r#"{"error":{"code":"storage_unavailable"}}"#,
+            false,
+            "storage_unavailable",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = DownloadServer::start(metadata(id), status, body, range).await;
+        let err = server
+            .api
+            .download_verified_file(
+                id,
+                Some(dir.path()),
+                CancellationToken::new(),
+                Arc::new(|_, _| {}),
+            )
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(err.code, code);
+        assert_eq!(server.count(), 1);
+        assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+    }
+}
+
+#[tokio::test]
+async fn cancellation_at_first_progress_prevents_handoff_and_releases_the_request_slot() {
+    let id = Uuid::new_v4();
+    let dir = tempfile::tempdir().unwrap();
+    let server = DownloadServer::start(metadata(id), StatusCode::OK, "abc", false).await;
+    let cancel = CancellationToken::new();
+    let trigger = cancel.clone();
+    let before = server.api.file_requests.available_permits();
+    let err = server
+        .api
+        .download_verified_file(
+            id,
+            Some(dir.path()),
+            cancel,
+            Arc::new(move |n, total| {
+                assert_eq!((n, total), (0, Some(3)));
+                trigger.cancel();
+            }),
+        )
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err.code, "cancelled");
+    assert_eq!(server.count(), 1);
+    assert!(fs::read_dir(dir.path()).unwrap().next().is_none());
+    assert_eq!(server.api.file_requests.available_permits(), before);
+}

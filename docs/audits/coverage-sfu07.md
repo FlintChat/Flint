@@ -2,9 +2,11 @@
 
 Enable four existing Linux synthetic audio and offscreen Qt tests in the existing feature run. Four exact Rust SFU tests share a disposable, unprivileged LiveKit server with separate local grants and rooms. No host devices or published container ports. Accumulate profiles on one runner before exporting a single stable LCOV. Keep the existing source SHA, scanner and required controls.
 
-The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions and 28 ignored. One Qt file-drop test already ran separately with C++ instrumentation. Of the remainder, four are headless candidates and three use the isolated SFU. A new fourth SFU test verifies H.264 replacement with actual decoded images and removal of the local FFmpeg process. Other cases still need 9 external fixtures, 4 private Pulse environments, 3 GPU/GBM environments, 3 isolated updater environments and 1 benchmark. Eleven Python tests check grant scoping, cleanup, precise case selection, loopback forwarding and failure reporting.
+The baseline Linux coverage step at a33b4250 recorded 1,514 passed executions and 28 ignored. One Qt file-drop test already ran separately with C++ instrumentation. Of the remainder, four are headless candidates and three use the isolated SFU. A new fourth SFU test verifies H.264 replacement with actual decoded images and removal of the local FFmpeg process. Other cases still need 9 external fixtures, 4 private Pulse environments, 3 GPU/GBM environments, 3 isolated updater environments and 1 benchmark. Twelve Python tests check grant scoping, cleanup, precise case selection, loopback forwarding and failure reporting.
 
 CodeQL flagged the temporary issuer in the initial server configuration. The issuer is now passed privately to the disposable container via LIVEKIT_KEYS, never rendered into YAML, command arguments or native test output. The failure-path regression checks the config and runner environment.
+
+[Initial hosted attempt](https://github.com/FlintChat/Flint/actions/runs/53158591622) passed both lavfi cases, FFplay and the offscreen font check. Docker rejected the static node IP on an automatically allocated subnet. The runner now creates an explicit private subnet and retries only a Docker IPAM collision. Review added strict process-list validation and bounded cleanup on a failed connection.
 
 ## Test Evidence
 
@@ -17,7 +19,7 @@ CodeQL flagged the temporary issuer in the initial server configuration. The iss
       "kind": "automated",
       "area": "integration",
       "command": "python -m unittest discover -s screenshare/tests/support -p test_run_local_sfu.py",
-      "environment": "Windows Python, 11 passed",
+      "environment": "Windows Python, 12 passed",
       "result": "PASS",
       "source": "self-reported",
       "artifact": "docs/audits/coverage-sfu07.md"
@@ -61,7 +63,18 @@ CodeQL flagged the temporary issuer in the initial server configuration. The iss
       "environment": "Windows MSVC compile only. Runtime verification requires the isolated Linux SFU.",
       "result": "PASS",
       "source": "self-reported",
-      "artifact": "E:/Temp/fsfu07e/sfu07final.json"
+      "artifact": "E:/Temp/sfu07-verify.log"
+    },
+    {
+      "platform": "Linux",
+      "kind": "automated",
+      "area": "integration",
+      "command": "python3 screenshare/tests/support/run_local_sfu.py --coverage",
+      "environment": "Ubuntu hosted, e5fe0504 first attempt",
+      "result": "FAIL",
+      "source": "self-reported",
+      "artifact": "https://github.com/FlintChat/Flint/actions/runs/53158591622/job/164613737240",
+      "reason": "Docker rejected the original automatic subnet. Fixed in follow-up, see latest checks."
     }
   ],
   "limitations": [

@@ -6,7 +6,6 @@ from contextlib import contextmanager
 import hashlib
 import hmac
 import http.client
-import ipaddress
 import json
 import os
 from pathlib import Path
@@ -63,7 +62,7 @@ def confirm(output, case):
 
 
 def docker(*args, env=None):
-    subprocess.run(["docker", *args], check=True, stdout=subprocess.DEVNULL, timeout=90, env=env)
+    subprocess.run(["docker", *args], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=90, env=env)
 
 
 def wait_ready(address):
@@ -82,19 +81,25 @@ def wait_ready(address):
     raise TimeoutError("Isolated LiveKit did not become ready")
 
 
+def create_network(name):
+    # A static SFU node IP requires an explicit subnet on Docker Engine.
+    for attempt in range(3):
+        prefix = f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}"
+        try:
+            docker("network", "create", "--internal", "--subnet", prefix + ".0/29", name)
+            return prefix + ".2"
+        except subprocess.CalledProcessError as error:
+            if attempt == 2 or b"pool overlaps" not in (error.stderr or b"").lower():
+                raise
+
+
 @contextmanager
 def server(config, secret):
     # WebRTC ignores loopback ICE candidates. Give the SFU a private bridge IP
     # reachable from this disposable Linux runner without publishing host ports.
     name = "flint-sfu-" + secrets.token_hex(12)
-    # Let the Docker allocator choose a non-overlapping bridge.
-    docker("network", "create", "--internal", name)
+    address = create_network(name)
     try:
-        subnet = subprocess.check_output(
-            ["docker", "network", "inspect", "-f", "{{(index .IPAM.Config 0).Subnet}}", name],
-            text=True, timeout=15,
-        ).strip()
-        address = str(ipaddress.IPv4Network(subnet)[2])
         docker("create", "--name", name, "--network", name, "--ip", address,
                "--user", f"{os.getuid()}:{os.getgid()}",
                "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",

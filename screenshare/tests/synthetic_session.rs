@@ -33,21 +33,27 @@ fn settings(sender: &Rtc, width: u32, height: u32) -> VideoSettings {
 // Inspect only children of this test's threads, never unrelated FFmpeg processes.
 fn capture_children() -> Vec<u32> {
     let mut ids = Vec::new();
-    for task in std::fs::read_dir("/proc/self/task").unwrap().flatten() {
-        let Ok(children) = std::fs::read_to_string(task.path().join("children")) else {
-            continue;
+    let mut readable = false;
+    for task in std::fs::read_dir("/proc/self/task").unwrap() {
+        let children = match std::fs::read_to_string(task.unwrap().path().join("children")) {
+            Ok(children) => children,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => panic!("cannot read capture children: {error}"),
         };
+        readable = true;
         for id in children
             .split_whitespace()
             .filter_map(|s| s.parse::<u32>().ok())
         {
-            if std::fs::read_to_string(format!("/proc/{id}/comm"))
-                .is_ok_and(|s| s.trim() == "ffmpeg")
-            {
-                ids.push(id);
+            match std::fs::read_to_string(format!("/proc/{id}/comm")) {
+                Ok(name) if name.trim() == "ffmpeg" => ids.push(id),
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => panic!("cannot identify capture child: {error}"),
             }
         }
     }
+    assert!(readable, "Linux task children are unavailable");
     ids
 }
 
@@ -186,7 +192,9 @@ async fn synthetic_video_replacement_survives_stale_stop_and_releases_receiver()
     let sender = match Rtc::connect_synthetic(&url, grants["sender"].as_str().unwrap()).await {
         Ok(sender) => sender,
         Err(_) => {
-            receiver.close().await;
+            timeout(Duration::from_secs(15), receiver.close())
+                .await
+                .expect("receiver teardown timed out after sender failure");
             panic!("sender connection failed");
         }
     };

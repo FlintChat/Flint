@@ -72,9 +72,8 @@ class LocalSfuTest(unittest.TestCase):
 
     @patch("run_local_sfu.os.getuid", create=True, new=lambda: 1001)
     @patch("run_local_sfu.os.getgid", create=True, new=lambda: 1001)
-    @patch("run_local_sfu.subprocess.check_output", return_value="172.21.0.0/16\n")
     @patch("run_local_sfu.docker")
-    def test_unhealthy_sfu_is_removed_before_its_internal_network(self, docker, inspect):
+    def test_unhealthy_sfu_is_removed_before_its_internal_network(self, docker):
         with patch("run_local_sfu.wait_ready", side_effect=TimeoutError), self.assertRaises(TimeoutError):
             with sfu.server("/owned/fixture.yaml", "fixture-only"):
                 self.fail("unhealthy server accepted")
@@ -84,7 +83,10 @@ class LocalSfuTest(unittest.TestCase):
         self.assertEqual(run[run.index("--env") + 1], "LIVEKIT_KEYS")
         self.assertNotIn("fixture-only", " ".join(run))
         self.assertEqual(docker.call_args_list[1].kwargs["env"]["LIVEKIT_KEYS"], "flint-ci: fixture-only")
-        self.assertEqual(run[run.index("--ip") + 1], "172.21.0.2")
+        import ipaddress
+        network = ipaddress.IPv4Network(create[create.index("--subnet") + 1])
+        self.assertTrue(network.is_private)
+        self.assertEqual(run[run.index("--ip") + 1], str(network[2]))
         self.assertIn("1001:1001", run)
         self.assertEqual(start, ("start", run[run.index("--name") + 1]))
         self.assertNotIn("-p", run)
@@ -99,6 +101,18 @@ class LocalSfuTest(unittest.TestCase):
             with sfu.server("/owned/fixture.yaml", "fixture-only"):
                 self.fail("failed network creation ignored")
         docker.assert_called_once()
+
+    def test_network_retries_only_address_collisions_and_is_bounded(self):
+        overlap = subprocess.CalledProcessError(
+            1, ["docker"], stderr=b"Pool overlaps with other one on this address space")
+        with patch("run_local_sfu.docker", side_effect=[overlap, None]) as create:
+            address = sfu.create_network("owned")
+            self.assertEqual(create.call_count, 2)
+            self.assertTrue(address.startswith("10."))
+        with patch("run_local_sfu.docker", side_effect=overlap) as create:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sfu.create_network("owned")
+            self.assertEqual(create.call_count, 3)
 
     def test_scoped_environment_redacts_host_devices_and_limits_ci_credentials(self):
         with patch.dict("os.environ", {"GITHUB_TOKEN": "private", "DISPLAY": ":1",

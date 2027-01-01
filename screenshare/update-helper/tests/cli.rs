@@ -222,3 +222,346 @@ fn context_reader_rejects_malformed_owner_and_user_before_inspecting_processes()
         assert!(rejected(args, "context").is_empty());
     }
 }
+
+// For failures before parsing caller data, the CLI must not echo command-line
+// arguments, local paths or manifest contents in either JSON channel.
+fn failure(args: &[&str], code: &str, message: &str) -> Vec<u8> {
+    let output = invoke(args);
+    assert_eq!(output.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(
+        value,
+        json!({"status":"error","code":code,"message":message})
+    );
+    output.stdout
+}
+
+fn untrusted_manifest() -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "keyId": "unregistered-fixture",
+        "payload": {"publishedAt":"2026-01-01T12:00:00Z", "note":"local-only content"},
+        "signature": "not a signature"
+    }))
+    .unwrap()
+}
+
+#[test]
+fn mixed_staging_reports_only_ids_and_reason_codes_without_modifying_evidence() {
+    let root = tempdir().unwrap();
+    let store = root.path().join("store");
+    Store::open(&store)
+        .unwrap()
+        .raise_floor(&"3.2.1".parse().unwrap())
+        .unwrap();
+    let cases = [
+        (
+            "invalid-json",
+            br#"{"note":"local-only content","note":"duplicate"}"#.to_vec(),
+        ),
+        (
+            "invalid-envelope",
+            br#"{"note":"local-only content"}"#.to_vec(),
+        ),
+        ("unknown-key", untrusted_manifest()),
+        (
+            "unsafe-path",
+            vec![b' '; orbitchat_update_core::manifest::MAX_MANIFEST + 1],
+        ),
+    ];
+    let mut expected = Vec::new();
+    for (index, (reason, bytes)) in cases.iter().enumerate() {
+        let id = uuid::Uuid::from_u128(index as u128 + 1).to_string();
+        let stage = store.join(&id);
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("manifest.json"), bytes).unwrap();
+        fs::write(stage.join("package.part"), b"preserve").unwrap();
+        expected.push(json!({"id":id,"ready":false,"reason":reason}));
+    }
+    fs::create_dir(store.join("operator-backup")).unwrap();
+    let args = ["recover-staging", store.to_str().unwrap(), "--progress"];
+    for _ in 0..2 {
+        let mut report = success(&args);
+        let entries = report.as_array_mut().unwrap();
+        entries.sort_by_key(|item| item["id"].as_str().unwrap().to_owned());
+        assert_eq!(*entries, expected);
+    }
+    for (record, (_, bytes)) in expected.iter().zip(&cases) {
+        let stage = store.join(record["id"].as_str().unwrap());
+        assert_eq!(fs::read(stage.join("manifest.json")).unwrap(), *bytes);
+        assert_eq!(fs::read(stage.join("package.part")).unwrap(), b"preserve");
+    }
+    assert_eq!(
+        Store::open(&store)
+            .unwrap()
+            .floor()
+            .unwrap()
+            .unwrap()
+            .to_string(),
+        "3.2.1"
+    );
+}
+
+#[test]
+fn recovery_at_scan_limit_keeps_evidence_and_never_returns_a_truncated_report() {
+    let root = tempdir().unwrap();
+    let store = root.path().join("store");
+    fs::create_dir(&store).unwrap();
+    // A UUID-named file is an invalid directory. It must still count toward
+    // the bound and be preserved just like a damaged staging record.
+    for index in 1..=256 {
+        fs::write(
+            store.join(uuid::Uuid::from_u128(index).to_string()),
+            b"retain",
+        )
+        .unwrap();
+    }
+    let args = ["recover-staging", store.to_str().unwrap()];
+    let report = success(&args);
+    let entries = report.as_array().unwrap();
+    assert_eq!(entries.len(), 256);
+    assert!(
+        entries
+            .iter()
+            .all(|item| item["reason"] == "unsafe-path" && item["ready"] == false)
+    );
+    let last = store.join(uuid::Uuid::from_u128(257).to_string());
+    fs::write(&last, b"extra").unwrap();
+    assert!(
+        failure(
+            &args,
+            "stage",
+            "Too many staging records; evidence retained"
+        )
+        .is_empty()
+    );
+    assert_eq!(fs::read(last).unwrap(), b"extra");
+    assert_eq!(fs::read_dir(store).unwrap().count(), 258); // includes store.lock
+}
+
+#[test]
+fn untrusted_stage_is_neither_prepared_nor_announced_for_controlled_restart() {
+    let root = tempdir().unwrap();
+    let runtime = root.path().join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    fs::write(runtime.join("operator.txt"), b"installed").unwrap();
+    let store = root.path().join("store");
+    let id = uuid::Uuid::from_u128(7).to_string();
+    let stage = store.join(&id);
+    fs::create_dir_all(&stage).unwrap();
+    let manifest = untrusted_manifest();
+    fs::write(stage.join("manifest.json"), &manifest).unwrap();
+    let path = store.to_str().unwrap();
+    let install = runtime.to_str().unwrap();
+    for args in [
+        &["prepare-windows", path, &id, install, "--progress"][..],
+        &[
+            "handoff-staged-windows",
+            path,
+            &id,
+            install,
+            "--controlled-handoff",
+            "--progress",
+        ],
+    ] {
+        let progress = failure(args, "unknown-key", "Untrusted update signing key");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&progress).unwrap(),
+            json!({"status":"progress","phase":"preparing"})
+        );
+    }
+    assert_eq!(fs::read(stage.join("manifest.json")).unwrap(), manifest);
+    assert_eq!(
+        fs::read(runtime.join("operator.txt")).unwrap(),
+        b"installed"
+    );
+    assert_eq!(fs::read_dir(root.path()).unwrap().count(), 2);
+}
+
+fn interrupted(root: &std::path::Path) -> std::path::PathBuf {
+    let tx = root.join(format!(".orbitchat-update-{}", uuid::Uuid::from_u128(9)));
+    fs::create_dir(&tx).unwrap();
+    fs::write(
+        tx.join("journal.json"),
+        serde_json::to_vec(&json!({
+            "schema":1,"install_name":"runtime","previous_version":"1.0.0",
+            "phase":"installing","previous":{"files":[],"bytes":0}
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    fs::write(tx.join("manifest.json"), untrusted_manifest()).unwrap();
+    fs::create_dir(tx.join("old")).unwrap();
+    fs::write(tx.join("old/keep.txt"), b"previous").unwrap();
+    tx
+}
+
+#[test]
+fn explicit_and_automatic_recovery_preserve_untrusted_transaction_and_missing_target() {
+    let root = tempdir().unwrap();
+    let tx = interrupted(root.path());
+    let runtime = root.path().join("runtime");
+    let journal = fs::read(tx.join("journal.json")).unwrap();
+    let store = root.path().join("store");
+    let explicit = [
+        "recover-windows",
+        store.to_str().unwrap(),
+        tx.to_str().unwrap(),
+    ];
+    assert!(failure(&explicit, "unknown-key", "Untrusted update signing key").is_empty());
+    assert_eq!(
+        success(&[
+            "recover-windows-auto",
+            store.to_str().unwrap(),
+            runtime.to_str().unwrap()
+        ]),
+        json!({"recovered":[]})
+    );
+    assert!(!runtime.exists());
+    assert!(!store.exists());
+    assert_eq!(fs::read(tx.join("old/keep.txt")).unwrap(), b"previous");
+    assert_eq!(fs::read(tx.join("journal.json")).unwrap(), journal);
+}
+
+#[test]
+fn automatic_recovery_reports_live_installation_lock_instead_of_skipping_pending_work() {
+    let root = tempdir().unwrap();
+    let tx = interrupted(root.path());
+    let runtime = root.path().join("runtime");
+    let lock = fs::File::create(root.path().join(".orbitchat-install.lock")).unwrap();
+    lock.try_lock().unwrap();
+    let args = ["recover-windows-auto", "unused", runtime.to_str().unwrap()];
+    assert!(
+        failure(
+            &args,
+            "busy",
+            "Another native updater owns this installation"
+        )
+        .is_empty()
+    );
+    drop(lock);
+    assert_eq!(success(&args), json!({"recovered":[]}));
+    assert_eq!(fs::read(tx.join("old/keep.txt")).unwrap(), b"previous");
+}
+
+#[test]
+fn prepared_handoff_refuses_a_journal_that_targets_another_transaction() {
+    let root = tempdir().unwrap();
+    let tx = interrupted(root.path());
+    let runtime = root.path().join("runtime");
+    let store = root.path().join("store");
+    let journal = tx.join("journal.json");
+    let mut value: Value = serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    value["install_name"] = json!(tx.file_name().unwrap().to_str().unwrap());
+    let bytes = serde_json::to_vec(&value).unwrap();
+    fs::write(&journal, &bytes).unwrap();
+    let args = [
+        "handoff-prepared-windows",
+        store.to_str().unwrap(),
+        tx.to_str().unwrap(),
+        runtime.to_str().unwrap(),
+        "--controlled-handoff",
+    ];
+    assert!(failure(&args, "journal", "Invalid transaction target").is_empty());
+    assert!(
+        failure(
+            &["recover-windows-auto", "unused", tx.to_str().unwrap()],
+            "journal",
+            "Invalid transaction target"
+        )
+        .is_empty()
+    );
+    assert_eq!(fs::read(journal).unwrap(), bytes);
+    assert!(!tx.join("helper-ready.json").exists());
+    assert!(!runtime.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_workers_reject_unknown_transactions_before_waiting_for_an_owner() {
+    let root = tempdir().unwrap();
+    let path = root.path().join(".orbitchat-update-not-a-uuid");
+    let path = path.to_str().unwrap();
+    let store = root.path().join("store");
+    let private = store.to_str().unwrap();
+    for args in [
+        &["metadata-windows", path][..],
+        &["recover-owner-windows", private, path],
+        &["apply-windows", private, path, "--await-commit"],
+    ] {
+        assert!(failure(args, "journal", "Invalid transaction identifier").is_empty());
+    }
+    assert!(!store.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn installer_lifecycle_refuses_an_internal_caller_before_authority_or_cleanup() {
+    let root = tempdir().unwrap();
+    let runtime = root.path().join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    let caller = runtime.join("setup.exe");
+    fs::write(&caller, b"preserve").unwrap();
+    for action in ["installer-preflight", "installer-clean"] {
+        assert!(
+            failure(
+                &[action, runtime.to_str().unwrap(), caller.to_str().unwrap()],
+                "unsafe-path",
+                "Expected canonical runtime directory and external signed installer"
+            )
+            .is_empty()
+        );
+    }
+    assert_eq!(fs::read(caller).unwrap(), b"preserve");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn arch_handoff_validates_identity_and_profile_before_opening_a_store() {
+    let root = tempdir().unwrap();
+    let store = root.path().join("store");
+    let path = store.to_str().unwrap();
+    for (uid, gid, message) in [
+        ("not-uid", "1000", "Invalid invoking user"),
+        ("1000", "-1", "Invalid invoking group"),
+    ] {
+        assert!(
+            failure(
+                &[
+                    "finish-arch",
+                    path,
+                    "txn",
+                    "bad-pid",
+                    uid,
+                    gid,
+                    "--await-commit"
+                ],
+                "privilege",
+                message
+            )
+            .is_empty()
+        );
+    }
+    assert!(
+        failure(
+            &["capture-context", "0", "1000", "../invalid", path],
+            "profile",
+            "Invalid update restart profile"
+        )
+        .is_empty()
+    );
+    let progress = failure(
+        &[
+            "handoff-prepared-arch",
+            path,
+            "--controlled-handoff",
+            "--progress",
+        ],
+        "privilege",
+        "Launch the installed helper through pkexec",
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&progress).unwrap(),
+        json!({"status":"progress","phase":"preparing"})
+    );
+    assert!(!store.exists());
+}

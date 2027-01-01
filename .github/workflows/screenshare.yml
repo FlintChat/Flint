@@ -274,10 +274,16 @@ jobs:
         run: |
           rustup component add llvm-tools-preview --toolchain 1.98.0
           cargo +1.98.0 install cargo-llvm-cov --locked
+          python3 -m unittest discover -s screenshare/tests/support -p test_run_local_sfu.py
+          # Each --no-report invocation accumulates profiles. Start clean,
+          # run the four owned SFU cases once, then export a single workspace.
+          cargo +1.98.0 llvm-cov clean --manifest-path screenshare/Cargo.toml --profraw-only
           cargo +1.98.0 llvm-cov --locked --manifest-path screenshare/Cargo.toml \
             --workspace --all-targets --features synthetic-media-tests \
-            --lcov --output-path "$RUNNER_TEMP/rust-coverage.lcov" -- \
-            --test-threads=1
+            --no-report -- --test-threads=1
+          python3 screenshare/tests/support/run_local_sfu.py --coverage
+          cargo +1.98.0 llvm-cov report --manifest-path screenshare/Cargo.toml \
+            --workspace --lcov --output-path "$RUNNER_TEMP/rust-coverage.lcov"
           test -s "$RUNNER_TEMP/rust-coverage.lcov"
           grep -q '^SF:' "$RUNNER_TEMP/rust-coverage.lcov"
       - name: Upload SonarQube native coverage artifacts

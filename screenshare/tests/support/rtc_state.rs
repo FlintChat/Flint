@@ -203,3 +203,77 @@ fn empty_or_unknown_capabilities_do_not_count_as_legacy_h264() {
     let missing = negotiate_video_codec(H264, &Codec::ALL, []).unwrap_err();
     assert!(missing.contains("Wait for a receiver"));
 }
+
+// The SDK opt-in and diagnostic destination are process-wide. Use a disposable
+// child so parallel tests never inherit a different session policy or log path.
+#[cfg(feature = "synthetic-media-tests")]
+#[tokio::test]
+async fn signaling_rejection_is_redacted_before_any_room_or_media_start() {
+    const CHILD: &str = "FLINT_RTC_REJECTION_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "rtc::state_tests::signaling_rejection_is_redacted_before_any_room_or_media_start",
+            ])
+            .env(CHILD, "1")
+            .env("SCREENSHARE_TEST_DISPOSABLE", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "isolated rejection test failed: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        return;
+    }
+
+    use axum::{http::StatusCode, Router};
+    let temp = tempfile::tempdir().unwrap();
+    crate::diagnostics::initialize(temp.path()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (observed, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    let server = tokio::spawn(async move {
+        let router = Router::new().fallback(move || async move {
+            observed.send(()).unwrap();
+            (StatusCode::FORBIDDEN, "untrusted diagnostic from server")
+        });
+        axum::serve(listener, router).await.unwrap();
+    });
+    let error = Rtc::connect_synthetic(&url, "disposable-invalid-grant")
+        .await
+        .err()
+        .expect("rejected handshake cannot join a room");
+    server.abort();
+    assert!(
+        requests.try_recv().is_ok(),
+        "signaling endpoint was not contacted"
+    );
+    assert_eq!(error, "Media transport could not connect.");
+    let log = std::fs::read_to_string(temp.path().join("diagnostics/events.jsonl")).unwrap();
+    for sensitive in [
+        &url[..],
+        "disposable-invalid-grant",
+        "untrusted diagnostic from server",
+    ] {
+        assert!(
+            !log.contains(sensitive),
+            "diagnostics leaked signaling details"
+        );
+    }
+    let events: Vec<serde_json::Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["event"], "media_connect_started");
+    assert_eq!(events[0]["fields"]["microphone"], false);
+    assert_eq!(events[1]["event"], "media_connect_failed");
+    assert_eq!(events[1]["fields"]["stage"], "transport");
+    assert_eq!(
+        events[0]["fields"]["connection"],
+        events[1]["fields"]["connection"]
+    );
+}

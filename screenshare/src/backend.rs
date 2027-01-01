@@ -4024,6 +4024,9 @@ mod history_tests;
 #[path = "../tests/support/backend_transfer.rs"]
 mod transfer_tests;
 #[cfg(all(test, not(target_os = "android")))]
+#[path = "../tests/support/backend_realtime_events.rs"]
+mod realtime_event_tests;
+#[cfg(all(test, not(target_os = "android")))]
 #[path = "backend/android_attachment_tests.rs"]
 mod android_attachment_tests;
 #[cfg(test)]

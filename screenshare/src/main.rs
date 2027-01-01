@@ -17,6 +17,9 @@ pub mod call_sounds;
 mod capture;
 pub mod chat;
 mod message_selection;
+#[cfg(test)]
+#[path = "../tests/support/message_selection.rs"]
+mod message_selection_tests;
 mod devices;
 pub mod login;
 mod notifications;

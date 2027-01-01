@@ -324,3 +324,155 @@ fn pulse_sinks_require_a_nonempty_id_and_default_to_it_when_description_is_missi
     );
     assert!(outputs(&json!({"name":"not a list"})).is_empty());
 }
+
+fn detected() -> Discovered {
+    use screenshare::{
+        audio_devices::InputDevice,
+        capture_sources::{Rect, Source},
+    };
+    let monitor = |name: &str, x| Source {
+        id: format!("monitor:{name}"),
+        name: name.into(),
+        rect: Rect {
+            x,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        },
+    };
+    Discovered {
+        cameras: vec![device("camera:B", "Studio")],
+        monitors: vec![monitor("Desk", -1920), monitor("Studio", 0)],
+        windows: vec![("window:8".into(), "Browser".into())],
+        microphones: vec![InputDevice {
+            id: "usb:B".into(),
+            name: "USB microphone".into(),
+        }],
+        #[cfg(target_os = "linux")]
+        default_source: Some("usb:B".into()),
+        #[cfg(target_os = "linux")]
+        sinks: vec![device("sink:A", "Analog")],
+        #[cfg(target_os = "linux")]
+        default_sink: "sink:A\n".into(),
+    }
+}
+
+#[test]
+fn discovery_uses_origin_monitor_and_keeps_windows_distinct_from_displays() {
+    let list = detected().into_snapshot();
+    assert_eq!(list.default_monitor, "monitor:Studio");
+    assert_eq!(
+        list.monitors,
+        [
+            device("monitor:Desk", "Desk"),
+            device("monitor:Studio", "Studio"),
+            device("window:8", "Browser"),
+        ]
+    );
+    assert_eq!(list.microphones, [device("usb:B", "USB microphone")]);
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(
+            list.default_label,
+            "System default microphone · USB microphone"
+        );
+        assert_eq!(list.output_label, "System default · Analog");
+    }
+
+    let mut unplugged = detected();
+    unplugged.monitors.clear();
+    unplugged.microphones.clear();
+    #[cfg(target_os = "linux")]
+    unplugged.sinks.clear();
+    let list = unplugged.into_snapshot();
+    assert_eq!(list.default_monitor, "");
+    assert_eq!(list.monitors, [device("window:8", "Browser")]);
+    assert_eq!(list.default_label, "System default microphone");
+    #[cfg(target_os = "linux")]
+    assert_eq!(list.output_label, "System default");
+}
+
+// Slint's event loop proxy is process-wide. Queue worker completions locally
+// so parallel tests can deliver them on the owning UI thread in a known order.
+fn queued_refresh(
+    app: &AppWindow,
+    state: Arc<Mutex<State>>,
+) -> std::sync::mpsc::Receiver<Box<dyn FnOnce() + Send>> {
+    let (send, receive) = std::sync::mpsc::channel();
+    let owner = std::thread::current().id();
+    bind_refresh(
+        app,
+        state,
+        move || {
+            assert_ne!(std::thread::current().id(), owner);
+            detected()
+        },
+        move |apply| {
+            send.send(apply).unwrap();
+            Ok(())
+        },
+    );
+    receive
+}
+
+#[test]
+fn repeated_refresh_clicks_coalesce_and_pending_scan_honors_new_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("devices.json");
+    let (app, state) = controller(&path);
+    let queue = queued_refresh(&app, state.clone());
+    let timeout = std::time::Duration::from_secs(10);
+    assert!(app.get_devices_loading());
+    let initial = queue.recv_timeout(timeout).unwrap();
+    assert!(state.lock().unwrap().cameras.is_empty());
+    app.invoke_refresh_devices();
+    app.invoke_refresh_devices();
+    initial();
+    assert!(!app.get_devices_loading());
+    assert_eq!(row(app.get_camera_ids(), 1), "camera:B");
+    assert_eq!(row(app.get_microphone_ids(), 1), "usb:B");
+
+    app.invoke_refresh_devices();
+    assert!(app.get_devices_loading());
+    let update = queue.recv_timeout(timeout).unwrap();
+    app.invoke_camera_selected(1);
+    app.invoke_microphone_selected(1);
+    update();
+    assert!(!app.get_devices_loading());
+    assert_eq!(
+        row(app.get_camera_ids(), app.get_camera_index()),
+        "camera:B"
+    );
+    assert_eq!(
+        row(app.get_microphone_ids(), app.get_microphone_index()),
+        "usb:B"
+    );
+    assert_eq!(load_preferences(&path).microphone, "usb:B");
+
+    // Dropping the owner closes the last sender once all workers have posted.
+    drop(app);
+    assert!(matches!(
+        queue.recv_timeout(timeout),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    ));
+}
+
+#[test]
+fn queued_completion_after_window_teardown_does_not_replace_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("devices.json");
+    let (app, state) = controller(&path);
+    let weak = app.as_weak();
+    let queue = queued_refresh(&app, state.clone());
+    let apply = queue
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    drop(app);
+    assert!(weak.upgrade().is_none());
+    apply();
+    let state = state.lock().unwrap();
+    assert!(state.cameras.is_empty());
+    assert!(state.microphones.is_empty());
+    assert!(state.monitors.is_empty());
+    assert!(!path.exists());
+}

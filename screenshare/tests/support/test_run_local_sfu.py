@@ -34,11 +34,10 @@ class LocalSfuTest(unittest.TestCase):
 
     def test_exact_filters_exclude_other_ignored_devices_and_preserve_existing_profiles(self):
         for coverage in (True, False):
-            cmd = sfu.command(coverage)
+            cmd = sfu.command(coverage, sfu.CASES[0])
             self.assertEqual(cmd[cmd.index("--") + 1:], [
-                "--ignored", "--exact", "--test-threads=1",
+                "--ignored", "--exact", "--test-threads=1", "--format=pretty",
                 "rtc::remote_video_ownership_tests::live_audio_settings_keep_the_same_room_and_mute",
-                "rtc::remote_video_ownership_tests::unsubscribing_previous_track_keeps_replacement_video",
             ])
             self.assertIn("--lib", cmd)
             self.assertIn("--locked", cmd)
@@ -52,8 +51,8 @@ class LocalSfuTest(unittest.TestCase):
     def test_zero_or_partial_success_is_not_evidence_of_a_complete_run(self):
         for lines in ("", "test result: ok. 0 passed", f"test {sfu.CASES[0]} ... ok"):
             with self.assertRaises(RuntimeError):
-                sfu.confirm(lines)
-        sfu.confirm("\n".join(f"test {case} ... ok" for case in sfu.CASES))
+                sfu.confirm(lines, sfu.CASES[1])
+        sfu.confirm(f"test {sfu.CASES[1]} ... native log\nok\ntest result: ok. 1 passed; 0 failed", sfu.CASES[1])
 
     @patch("run_local_sfu.os.getuid", create=True, new=lambda: 1001)
     @patch("run_local_sfu.os.getgid", create=True, new=lambda: 1001)
@@ -137,3 +136,32 @@ class LocalSfuTest(unittest.TestCase):
         relay.shutdown.assert_called_once()
         thread.return_value.join.assert_called_once()
         server.return_value.__exit__.assert_called_once()
+
+    @patch("run_local_sfu.threading.Thread")
+    @patch("run_local_sfu.socketserver.ThreadingTCPServer")
+    @patch("run_local_sfu.server")
+    @patch("run_local_sfu.subprocess.run")
+    def test_each_case_has_its_own_room_and_uses_the_same_issuer(self, cargo, server, tcp, thread):
+        from pathlib import Path
+
+        tcp.return_value.__enter__.return_value.server_address = ("127.0.0.1", 58000)
+        rooms = set()
+
+        def run_case(cmd, **kwargs):
+            tokens = json.loads(Path(kwargs["env"]["ORBITCHAT_TEST_MEDIA_TOKENS"]).read_text())
+            claims = [decode(token.split(".")[1]) for token in tokens.values()]
+            self.assertEqual({claim["iss"] for claim in claims}, {"flint-ci"})
+            room = {claim["video"]["room"] for claim in claims}
+            self.assertEqual(len(room), 1)
+            rooms.update(room)
+            self.assertEqual(kwargs["stderr"], subprocess.STDOUT)
+            return subprocess.CompletedProcess(cmd, 0, f"test {cmd[-1]} ... ok\ntest result: ok. 1 passed; 0 failed")
+
+        cargo.side_effect = run_case
+        with patch("builtins.print"):
+            sfu.run(True)
+        self.assertEqual(len(rooms), 2)
+        self.assertEqual([call.args[0][-1] for call in cargo.call_args_list], [
+            "rtc::remote_video_ownership_tests::live_audio_settings_keep_the_same_room_and_mute",
+            "rtc::remote_video_ownership_tests::unsubscribing_previous_track_keeps_replacement_video",
+        ])

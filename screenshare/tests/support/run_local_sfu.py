@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 # Same immutable server as .github/workflows/backend.yml.
 IMAGE = "livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2"
 CASES = (
@@ -42,17 +42,17 @@ def grants(secret, room, now):
     return {role: token(role) for role in ("sender", "receiver")}
 
 
-def command(coverage):
+def command(coverage, case):
     action = ["llvm-cov", "--no-report"] if coverage else ["test"]
     return ["cargo", "+1.98.0", *action, "--locked", "--manifest-path", "screenshare/Cargo.toml",
             "-p", "screenshare", "--features", "synthetic-media-tests", "--lib", "--",
-            "--ignored", "--exact", "--test-threads=1", *CASES]
+            "--ignored", "--exact", "--test-threads=1", "--format=pretty", case]
 
 
-def confirm(output):
-    for case in CASES:
-        if f"test {case} ... ok" not in output.splitlines():
-            raise RuntimeError(f"No passing result for {case}")
+def confirm(output, case):
+    # Native WebRTC can write between libtest's case name and its result.
+    if f"test {case} ..." not in output or "test result: ok. 1 passed; 0 failed" not in output:
+        raise RuntimeError(f"No passing result for {case}")
 
 
 def docker(*args):
@@ -133,8 +133,8 @@ def environment(port, tokens):
 
 
 def run(coverage):
-    cmd = command(coverage)
     if not coverage:
+        cmd = command(False, CASES[0])
         # A cold build may take longer than the lifetime of the disposable grants.
         subprocess.run(cmd[:cmd.index("--")] + ["--no-run"], cwd=ROOT, timeout=3600, check=True)
     with tempfile.TemporaryDirectory(prefix="flint-sfu-") as directory:
@@ -152,18 +152,22 @@ def run(coverage):
             thread = threading.Thread(target=relay.serve_forever, daemon=True)
             thread.start()
             try:
-                credentials = grants(secret, secrets.token_hex(16), int(time.time()))
-                tokens.write_text(json.dumps(credentials))
-                tokens.chmod(0o600)
-                env = environment(relay.server_address[1], tokens)
-                result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, text=True, timeout=480)
-                output = result.stdout
-                for sensitive in (*credentials.values(), secret):
-                    output = output.replace(sensitive, "[redacted]")
-                print(output, flush=True)
-                result.check_returncode()
-                confirm(output)
+                # The audio test cancels asynchronously. Do not reuse the room or
+                # participant sessions while the SFU may still be retiring them.
+                for case in CASES:
+                    cmd = command(coverage, case)
+                    credentials = grants(secret, secrets.token_hex(16), int(time.time()))
+                    tokens.write_text(json.dumps(credentials))
+                    tokens.chmod(0o600)
+                    env = environment(relay.server_address[1], tokens)
+                    result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT, text=True, timeout=480)
+                    output = result.stdout
+                    for sensitive in (*credentials.values(), secret):
+                        output = output.replace(sensitive, "[redacted]")
+                    print(output, flush=True)
+                    result.check_returncode()
+                    confirm(output, case)
             finally:
                 relay.shutdown()
                 thread.join(timeout=3)

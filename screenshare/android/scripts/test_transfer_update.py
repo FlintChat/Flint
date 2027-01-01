@@ -121,7 +121,7 @@ class TransferTests(unittest.TestCase):
             self.assertTrue(all(path.is_file() for path in paths))
             self.assertNotIn("FLINT_ANDROID_SSH_KEY", os.environ)
 
-        with patch.dict(os.environ, environment), patch("subprocess.run", side_effect=capture) as sender, \
+        with patch.dict(os.environ, environment, clear=True), patch("subprocess.run", side_effect=capture) as sender, \
                 patch.dict(transfer["send"].__globals__, {"readback": Mock()}) as namespace, \
                 patch("builtins.print"):
             transfer["send"](self.folder)
@@ -138,7 +138,7 @@ class TransferTests(unittest.TestCase):
             ]:
                 with self.subTest(host=host), patch.dict(os.environ, {
                     "FLINT_PUBLISH_HOST": host, "FLINT_RELEASE_SHA": sha
-                }), self.assertRaisesRegex(ValueError, reason):
+                }, clear=True), self.assertRaisesRegex(ValueError, reason):
                     transfer["send"](self.folder)
             sender.assert_not_called()
             opener.assert_not_called()

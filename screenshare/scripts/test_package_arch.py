@@ -70,8 +70,13 @@ class ArchPackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             stage = self.fixture(root)
-            with patch('sys.argv', ['package-arch.py', '--input', str(stage), '--output', str(stage)]), self.assertRaises(SystemExit):
+            with (
+                patch('sys.argv', ['package-arch.py', '--input', str(stage), '--output', str(stage)]),
+                patch.object(packager.subprocess, 'run') as build,
+                self.assertRaises(SystemExit),
+            ):
                 packager.main()
+            build.assert_not_called()
             self.assertTrue((stage / 'flint').exists())
 
     def test_invalid_or_diverging_versions_abort_before_creating_output(self):

@@ -288,9 +288,41 @@ jobs:
             python3 -m coverage run --append --branch --source=.github/scripts \
               -m unittest discover -s screenshare/scripts -p test_merge_gate.py
           fi
-          python3 -m coverage xml \
-            --include=.github/scripts/release_gate.py,.github/scripts/resolve_sonar_coverage.py,.github/scripts/release_version.py,.github/scripts/merge_gate.py,scripts/sonar_coverage_helpers.py,deploy/flint-publisher/native-publish.py \
-            -o .sonar/ci-python-coverage.xml
+          # Run tool tests on main and on changes to their inputs. Release commands are
+          # isolated by the tests. No production service or signing key is needed.
+          needs_tool_tests() {
+            if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then return 0; fi
+            ! git diff --quiet "${BASE_SHA}...${ANALYSIS_SHA}" -- "$@" .github/workflows/sonarqube.yml
+          }
+          tool_sources=()
+          if needs_tool_tests deploy/livekit-ddns; then
+            tool_sources+=(deploy/livekit-ddns/watch.py)
+            python3 -m coverage run --append --branch --include=deploy/livekit-ddns/watch.py \
+              -m unittest discover -s deploy/livekit-ddns -p test_watch.py
+          fi
+          if needs_tool_tests screenshare/android/scripts; then
+            tool_sources+=(screenshare/android/scripts/publish-android.py)
+            mobile_suites=(screenshare/android/scripts/test_publish_android.py)
+            # Test Evidence already runs the transfer suite on PRs.
+            if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet "${BASE_SHA}...${ANALYSIS_SHA}" -- screenshare/android/scripts/transfer-update.py; then
+              mobile_suites+=(screenshare/android/scripts/test_transfer_update.py)
+              tool_sources+=(screenshare/android/scripts/transfer-update.py)
+            fi
+            python3 -m coverage run --append --branch \
+              --include=screenshare/android/scripts/publish-android.py,screenshare/android/scripts/transfer-update.py \
+              -m unittest "${mobile_suites[@]}"
+          fi
+          if needs_tool_tests screenshare/scripts screenshare/packaging screenshare/assets; then
+            tool_sources+=(screenshare/scripts/build-windows-installer.py screenshare/scripts/installer-sign-callback.py screenshare/scripts/package-arch.py)
+            python3 -m coverage run --append --branch \
+              --include=screenshare/scripts/build-windows-installer.py,screenshare/scripts/installer-sign-callback.py,screenshare/scripts/package-arch.py \
+              -m unittest screenshare/scripts/test_windows_installer.py screenshare/scripts/test_package_arch.py
+          fi
+          sources=(.github/scripts/release_gate.py .github/scripts/resolve_sonar_coverage.py
+            .github/scripts/release_version.py .github/scripts/merge_gate.py
+            scripts/sonar_coverage_helpers.py deploy/flint-publisher/native-publish.py
+            "${tool_sources[@]}")
+          python3 -m coverage xml --include="$(IFS=,; echo "${sources[*]}")" -o .sonar/ci-python-coverage.xml
           test -s .sonar/ci-python-coverage.xml
 
       - name: Require complete exact-SHA coverage set

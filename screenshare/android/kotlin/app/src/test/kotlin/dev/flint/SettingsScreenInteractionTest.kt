@@ -164,7 +164,7 @@ class SettingsScreenInteractionTest {
         shadowOf(app).grantPermissions(RECORD_AUDIO)
         val synthetic = object : ShadowAudioRecord.AudioRecordSource {
             override fun readInShortArray(data: ShortArray, offset: Int, size: Int, blocking: Boolean): Int {
-                if (reads.incrementAndGet() > 1) return 0
+                if (reads.incrementAndGet() % 2 == 0) return 0
                 data.fill(4096, offset, offset + size)
                 return size
             }
@@ -172,12 +172,17 @@ class SettingsScreenInteractionTest {
         ShadowAudioRecord.setSourceProvider { synthetic }
         try {
             display()
-            click("Start test")
             val error = "Could not read the microphone. Check its permissions."
-            ui.waitUntil(5000) { ui.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() }
-            ui.onNodeWithText("Start test").assertIsEnabled()
-            ui.onNodeWithText("Stop test").assertDoesNotExist()
-            assertEquals(2, reads.get())
+            for (attempt in 1..2) {
+                click("Start test")
+                // A stale error message alone must not count as a successful retry.
+                ui.waitUntil(5000) {
+                    ui.onAllNodesWithText(error).fetchSemanticsNodes().isNotEmpty() && reads.get() >= 2 * attempt
+                }
+                ui.onNodeWithText("Start test").assertIsEnabled()
+                ui.onNodeWithText("Stop test").assertDoesNotExist()
+                assertEquals(2 * attempt, reads.get())
+            }
             assertTrue(requests.isEmpty())
         } finally {
             ShadowAudioRecord.clearSource()

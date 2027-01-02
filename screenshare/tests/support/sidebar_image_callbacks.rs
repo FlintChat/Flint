@@ -43,7 +43,8 @@ fn locked_destination_reports_failure_and_preserves_previous_preferences() {
     let path = dir.path().join("prefs.json");
     let file = png(dir.path(), 8, 16);
     let original = json!({"path":file,"enabled":true});
-    std::fs::write(&path, original.to_string()).unwrap();
+    let original_bytes = serde_json::to_vec(&original).unwrap();
+    std::fs::write(&path, &original_bytes).unwrap();
     let app = window();
     let _timer = setup(&app, path.clone());
     let ui = app.global::<SidebarImage>();
@@ -61,6 +62,7 @@ fn locked_destination_reports_failure_and_preserves_previous_preferences() {
             .contains("Could not save sidebar preferences")
     });
     drop(reader);
+    assert_eq!(std::fs::read(&path).unwrap(), original_bytes);
     assert_eq!(read(&path), Some(original));
     assert!(file.is_file());
 }

@@ -14,6 +14,57 @@ fn wait(mut ready: impl FnMut() -> bool) {
     }
 }
 
+// Opening the destination to poll for new bytes can block MoveFileExW on Windows.
+// Observe the real worker result first, then open the persisted file exactly once.
+pub(crate) fn tracked_sidebar(
+    app: &AppWindow,
+    path: PathBuf,
+    picker: impl FnMut() -> Option<PathBuf> + Send + 'static,
+) -> (Timer, impl Fn() -> bool) {
+    let (tx, rx) = mpsc::channel();
+    let timer = setup_worker(app, path, picker, move |result| {
+        let _ = tx.send(result.clone());
+    });
+    let completed = move || match rx.try_recv() {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => panic!("sidebar save failed: {error}"),
+        Err(mpsc::TryRecvError::Empty) => false,
+        Err(mpsc::TryRecvError::Disconnected) => panic!("sidebar timer stopped before saving"),
+    };
+    (timer, completed)
+}
+
+#[cfg(windows)]
+#[test]
+fn locked_destination_reports_failure_and_preserves_previous_preferences() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("prefs.json");
+    let file = png(dir.path(), 8, 16);
+    let original = json!({"path":file,"enabled":true});
+    std::fs::write(&path, original.to_string()).unwrap();
+    let app = window();
+    let _timer = setup(&app, path.clone());
+    let ui = app.global::<SidebarImage>();
+    wait(|| ui.get_has_picture());
+
+    // Explicitly deny replacement while a reader owns the old destination.
+    let reader = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    ui.invoke_remove();
+    wait(|| {
+        ui.get_status()
+            .contains("Could not save sidebar preferences")
+    });
+    drop(reader);
+    assert_eq!(read(&path), Some(original));
+    assert!(file.is_file());
+}
+
 fn png(dir: &Path, width: u32, height: u32) -> PathBuf {
     let file = dir.join("art.png");
     image::RgbaImage::from_pixel(width, height, image::Rgba([20, 30, 40, 120]))
@@ -33,7 +84,7 @@ fn selected_image_and_latest_slider_values_are_saved_together() {
     let file = png(dir.path(), 64, 16);
     let choice = file.clone();
     let app = window();
-    let _timer = setup_with_picker(&app, path.clone(), move || Some(choice.clone()));
+    let (_timer, saved) = tracked_sidebar(&app, path.clone(), move || Some(choice.clone()));
     let ui = app.global::<SidebarImage>();
     ui.invoke_choose();
     assert!(ui.get_busy());
@@ -50,7 +101,8 @@ fn selected_image_and_latest_slider_values_are_saved_together() {
     ui.set_opacity(60.);
     ui.invoke_changed();
     let expected = json!({"path":file,"enabled":true,"size":200.0,"position":2,"opacity":60.0,"x":-300.0,"y":300.0});
-    wait(|| read(&path).as_ref() == Some(&expected));
+    wait(saved);
+    assert_eq!(read(&path), Some(expected));
     assert!(file.is_file());
 }
 
@@ -63,7 +115,7 @@ fn removal_wins_over_pending_picker_and_older_saved_image() {
     let (send, recv) = mpsc::channel();
     let (invoked, count) = mpsc::channel();
     let app = window();
-    let _timer = setup_with_picker(&app, path.clone(), move || {
+    let (_timer, saved) = tracked_sidebar(&app, path.clone(), move || {
         invoked.send(()).unwrap();
         recv.recv_timeout(Duration::from_secs(5)).unwrap()
     });
@@ -74,7 +126,10 @@ fn removal_wins_over_pending_picker_and_older_saved_image() {
     ui.invoke_remove();
     send.send(Some(file.clone())).unwrap();
     wait(|| !ui.get_busy());
-    wait(|| read(&path).is_some_and(|p| p["path"] == "" && p["enabled"] == false));
+    wait(saved);
+    let persisted = read(&path).unwrap();
+    assert_eq!(persisted["path"], "");
+    assert_eq!(persisted["enabled"], false);
     assert!(count.try_recv().is_err());
     assert!(!ui.get_has_picture() && !ui.get_enabled());
     assert!(ui.get_status().is_empty());

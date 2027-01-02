@@ -73,7 +73,10 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
     )
     .unwrap();
     std::fs::write(directory.path().join("incoming-call-size.txt"), "125").unwrap();
-    let _sidebar = sidebar_image::setup(&app, preferences.clone());
+    let (_sidebar, saved) =
+        sidebar_image::callback_tests::tracked_sidebar(&app, preferences.clone(), || {
+            panic!("sidebar removal must not launch a picker")
+        });
     let _appearance = appearance::setup(&app, directory.path().to_owned());
     let wait = |checkpoint: &str, ready: &dyn Fn() -> bool| {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -99,11 +102,12 @@ fn sidebar_input_settings_and_message_shapes_use_the_actual_ui() {
     app.global::<CustomTheme>().set_message_alignment(2);
     app.global::<CustomTheme>().invoke_message_style_changed();
     wait("persist sidebar removal and message style", &|| {
-        std::fs::read_to_string(&preferences)
-            .ok()
-            .is_some_and(|s| s.contains("\"enabled\":false"))
-            && directory.path().join("message-style.json").exists()
+        directory.path().join("message-style.json").exists() && saved()
     });
+    let sidebar: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&preferences).unwrap()).unwrap();
+    assert_eq!(sidebar["enabled"], false);
+    assert_eq!(sidebar["path"], "");
     let value: serde_json::Value = serde_json::from_slice(
         &std::fs::read(directory.path().join("message-style.json")).unwrap(),
     )

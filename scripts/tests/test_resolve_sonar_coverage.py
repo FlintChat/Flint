@@ -412,6 +412,35 @@ class ResolveSonarCoverageTests(unittest.TestCase):
                 self.assertEqual(dict(line.split("=", 1) for line in output.read_text().splitlines()),
                                  {"previous": "ok", **result})
 
+    def test_rerunning_an_older_success_does_not_supersede_a_newer_pending_run(self):
+        older = {
+            "id": 30, "name": "Backend", "head_sha": "a" * 40, "run_attempt": 2,
+            "created_at": "2027-01-01T09:00:00Z", "run_started_at": "2027-01-01T11:00:00Z",
+            "status": "completed", "conclusion": "success",
+        }
+        newer = dict(older, id=31, run_attempt=1, status="in_progress", conclusion=None,
+                     created_at="2027-01-01T10:00:00Z", run_started_at="2027-01-01T10:00:00Z")
+        self.assertEqual(MODULE.latest_run([older, newer], "Backend")["id"], 31)
+        responses = [
+            {"workflow_runs": [older, newer]},
+            {"workflow_runs": [dict(newer, status="completed", conclusion="success"), older]},
+            {"artifacts": [{"name": "backend-verification-31-1", "expired": False}]},
+        ]
+        with patch.object(MODULE, "api", side_effect=responses) as lookup, patch.object(
+            MODULE, "write_outputs"
+        ) as publish:
+            def check_pending(_delay):
+                publish.assert_not_called()
+                self.assertEqual(lookup.call_count, 1)
+
+            result = MODULE.resolve(sleep_fn=check_pending)
+            publish.assert_called_once_with({
+                "backend_run_id": "31", "backend_artifact_name": "backend-verification-31-1",
+            })
+            self.assertEqual(result["backend_run_id"], "31")
+            self.assertEqual(lookup.call_count, 3)
+            self.assertIn("/runs/31/artifacts?", lookup.call_args.args[0])
+
     def test_newer_failed_run_blocks_reuse_of_an_earlier_success(self):
         run = {"id": 20, "head_sha": "a" * 40, "name": "Backend", "status": "completed",
                "run_started_at": "2027-01-01T10:00:00Z", "conclusion": "success"}

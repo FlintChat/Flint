@@ -4,6 +4,41 @@ use std::fs;
 use std::process::{Command, Output};
 use tempfile::tempdir;
 
+// A concurrent fork in this test binary can briefly retain another test's
+// locked file description before exec closes it. Keep each lock lifetime
+// and its immediate post-drop CLI check in a process with no sibling tests.
+fn reexec_lock_case(name: &str) -> bool {
+    const KEY: &str = "FLINT_TEST_ISOLATED_LOCK_CASE";
+    if std::env::var(KEY).as_deref() == Ok(name) {
+        return false;
+    }
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
+        .args([
+            "--exact",
+            name,
+            "--test-threads=1",
+            "--nocapture",
+            "--format=pretty",
+        ])
+        .env_clear()
+        .env(KEY, name)
+        .env("DISABLE_TELEMETRY", "1");
+    for key in ["SystemRoot", "TEMP", "TMP", "TMPDIR", "LLVM_PROFILE_FILE"] {
+        if let Some(value) = std::env::var_os(key) {
+            child.env(key, value);
+        }
+    }
+    let output = orbitchat_update::process::output(&mut child, std::time::Duration::from_secs(30))
+        .unwrap_or_else(|error| panic!("isolated {name}: {}", error.message));
+    let report = String::from_utf8(output).unwrap();
+    assert!(
+        report.contains("test result: ok. 1 passed; 0 failed"),
+        "{report}"
+    );
+    true
+}
+
 // Run the shipped CLI so argument parsing, exit status, progress and stderr
 // are checked together. Never pass a usable version to a network operation.
 fn invoke(args: &[&str]) -> Output {
@@ -109,6 +144,11 @@ fn missing_unknown_and_relative_store_arguments_fail_closed() {
 
 #[test]
 fn recovery_respects_store_lock_then_reports_incomplete_stage_without_deleting_it() {
+    if reexec_lock_case(
+        "recovery_respects_store_lock_then_reports_incomplete_stage_without_deleting_it",
+    ) {
+        return;
+    }
     let root = tempdir().unwrap();
     let path = root.path().join("store");
     let store = Store::open(&path).unwrap();
@@ -247,6 +287,11 @@ fn untrusted_manifest() -> Vec<u8> {
 
 #[test]
 fn mixed_staging_reports_only_ids_and_reason_codes_without_modifying_evidence() {
+    if reexec_lock_case(
+        "mixed_staging_reports_only_ids_and_reason_codes_without_modifying_evidence",
+    ) {
+        return;
+    }
     let root = tempdir().unwrap();
     let store = root.path().join("store");
     Store::open(&store)
@@ -424,6 +469,11 @@ fn explicit_and_automatic_recovery_preserve_untrusted_transaction_and_missing_ta
 
 #[test]
 fn automatic_recovery_reports_live_installation_lock_instead_of_skipping_pending_work() {
+    if reexec_lock_case(
+        "automatic_recovery_reports_live_installation_lock_instead_of_skipping_pending_work",
+    ) {
+        return;
+    }
     let root = tempdir().unwrap();
     let tx = interrupted(root.path());
     let runtime = root.path().join("runtime");

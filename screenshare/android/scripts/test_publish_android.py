@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import io
 import importlib.util
 import ctypes
@@ -307,14 +307,16 @@ class PublicationTests(unittest.TestCase):
         self.libc = mock.Mock()
         self.libc.renameat2.side_effect = AssertionError("unexpected directory installation")
         self.locks = mock.Mock(LOCK_EX=2, LOCK_NB=4)
-        self.enterContext(mock.patch.dict(sys.modules, {"fcntl": self.locks}))
-        self.enterContext(mock.patch.object(publisher, "STATE_PATH", self.ledger))
-        self.enterContext(mock.patch.object(publisher, "os", self.fs))
+        patches = ExitStack()
+        self.addCleanup(patches.close)
+        patches.enter_context(mock.patch.dict(sys.modules, {"fcntl": self.locks}))
+        patches.enter_context(mock.patch.object(publisher, "STATE_PATH", self.ledger))
+        patches.enter_context(mock.patch.object(publisher, "os", self.fs))
         ffi = mock.Mock(wraps=ctypes)
         ffi.CDLL = mock.Mock(return_value=self.libc)
-        self.enterContext(mock.patch.object(publisher, "ctypes", ffi))
-        self.enterContext(mock.patch.object(publisher, "sync"))
-        self.enterContext(mock.patch.object(publisher, "trusted", side_effect=self.assert_local_directory))
+        patches.enter_context(mock.patch.object(publisher, "ctypes", ffi))
+        patches.enter_context(mock.patch.object(publisher, "sync"))
+        patches.enter_context(mock.patch.object(publisher, "trusted", side_effect=self.assert_local_directory))
         return publisher.plan(self.feed, self.bundle, POLICY)
 
     def assert_local_directory(self, path):

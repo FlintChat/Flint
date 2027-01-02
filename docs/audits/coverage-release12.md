@@ -4,6 +4,8 @@ Seventeen local fixture tests exercise Arch metadata, Windows inventory validati
 
 The narrow library baseline went from 90 to 606 hits of 909 lines after adding the integration target. The better comparison is the matched full reports from Ubuntu 53213177761 and Windows 0d9d64d1. The focused run hit 69 lines missed in each, with identical source and executable line keys. This number is not added to the main result.
 
+Independent review added an explicit absence check for the case without rollback data, distinct from unreadable files. Where data exists the assertion compares the actual bytes.
+
 ## Test Evidence
 
 ```json
@@ -61,6 +63,16 @@ The narrow library baseline went from 90 to 606 hits of 909 lines after adding t
       "source": "self-reported",
       "artifact": "none before PR creation",
       "reason": "The local environment is Windows. See the attached hosted checks for Linux execution."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": "cargo +1.98.0 test --locked --offline --manifest-path screenshare/Cargo.toml -p orbitchat-release --lib --test fixture_releases -- --test-threads=3",
+      "environment": "Windows MSVC after review, four existing and seventeen new cases passed, exit 0.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-release12.md"
     }
   ],
   "limitations": [

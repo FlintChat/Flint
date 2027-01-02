@@ -4,6 +4,8 @@ Twenty-three new tests target the Android publishing tool in temporary directori
 
 Coverage.py measured 80 to 209 hits on 226 statements and 31 to 78 branch outcomes on 90. Four controlled mutations to temporary copies lost the candidate checksum, stable-read, collision or late compare-and-swap protection. Each failed a targeted assertion. Original implementation unchanged.
 
+The post-sync run on 3b7bedca confirmed the same 209/226 lines and 78/90 branch outcomes with coverage.py 7.18.1. The raw local logs are not committed. All controls use disposable paths. The original isolated Linux root test is not enabled on a workstation.
+
 ## Test Evidence
 
 ```json
@@ -30,6 +32,16 @@ Coverage.py measured 80 to 209 hits on 226 statements and 31 to 78 branch outcom
       "source": "self-reported",
       "artifact": "none before PR creation",
       "reason": "Linux runner required. See the attached PR checks for hosted results."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "infrastructure",
+      "command": "python -m coverage run --branch --include=screenshare/android/scripts/publish-android.py -m unittest screenshare/android/scripts/test_publish_android.py",
+      "environment": "Windows, isolated coverage data directory. 33 passed, 1 skipped, exit 0.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-android-tools10.md"
     }
   ],
   "limitations": [

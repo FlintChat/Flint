@@ -363,6 +363,10 @@ class RealtimeBridgeSessionTest {
         bridge.screenAudioFactory = { _, _, _ -> throw AssertionError("audio requires published video") }
         requestScreen(1, captureAudio = true)
         consent(1)
+        val publication = inOrder(local)
+        publication.verify(local).setScreenShareEnabled(eq(true), isNotNull())
+        publication.verify(local).getTrackPublication(Track.Source.SCREEN_SHARE)
+        publication.verify(local).setScreenShareEnabled(false)
         assertEquals("failed", state().getJSONObject("screen").getString("phase"))
         verify(local, times(2)).setScreenShareEnabled(false)
         verify(host, never()).microphoneChanged("call", true)

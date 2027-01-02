@@ -2,7 +2,7 @@
 #![cfg(feature = "synthetic-media-tests")]
 
 use screenshare::{
-    rtc::{Rtc, VideoSettings},
+    rtc::{Rtc, SyntheticAudioSnapshot, VideoSettings},
     video_policy::Codec,
 };
 use std::{
@@ -96,6 +96,107 @@ async fn wait_for_stream(
     .map_err(|_| "missing fresh H.264 RTP evidence or decoded test pattern")
 }
 
+async fn wait_for_audio(
+    receiver: &Rtc,
+    ready: impl Fn(&SyntheticAudioSnapshot, &SyntheticAudioSnapshot) -> bool,
+    failure: &'static str,
+) -> Result<(), &'static str> {
+    timeout(Duration::from_secs(8), async {
+        loop {
+            let state = receiver.synthetic_observations();
+            if let (Some(voice), Some(screen)) =
+                (state.get("microphone"), state.get("screen_audio"))
+            {
+                if ready(voice, screen) {
+                    break;
+                }
+            }
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| failure)
+}
+
+async fn exercise_audio(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'static str> {
+    // Synthetic rooms have no device microphone. Unmute must not manufacture a track.
+    if sender.set_muted(false).err().as_deref() != Some("This call has no microphone publication.")
+        || !sender.is_muted()
+        || sender.microphone_monitor().is_some()
+    {
+        return Err("unpublished microphone became active");
+    }
+
+    // Apply a receiver preference before subscription, then reverse both
+    // gates on the existing tracks. Both sources generate PCM in memory.
+    receiver.set_receive_volumes(1.0, 0.0);
+    sender
+        .publish_synthetic_tone(false, 440)
+        .await
+        .map_err(|_| "voice tone publication failed")?;
+    sender
+        .publish_synthetic_tone(true, 880)
+        .await
+        .map_err(|_| "screen tone publication failed")?;
+    wait_for_audio(
+        receiver,
+        |voice, screen| {
+            !voice.enabled && !voice.publisher_muted && screen.enabled && screen.nonzero_frames >= 5
+        },
+        "initial voice gate did not preserve screen audio",
+    )
+    .await?;
+    receiver.set_receive_volumes(0.0, 1.0);
+    wait_for_audio(
+        receiver,
+        |voice, screen| voice.enabled && voice.nonzero_frames >= 5 && !screen.enabled,
+        "switching local audio preferences did not restore voice",
+    )
+    .await?;
+
+    receiver.set_receive_volumes(1.0, 1.0);
+    sender
+        .set_muted(true)
+        .map_err(|_| "synthetic mute failed")?;
+    sender.set_muted(true).map_err(|_| "repeated mute failed")?;
+    let before = receiver
+        .synthetic_observations()
+        .get("screen_audio")
+        .ok_or("lost screen_audio metrics")?
+        .nonzero_frames;
+    wait_for_audio(
+        receiver,
+        |voice, screen| {
+            voice.publisher_muted
+                && screen.enabled
+                && !screen.publisher_muted
+                && screen.nonzero_frames >= before + 10
+        },
+        "voice mute did not propagate independently of the shared audio",
+    )
+    .await?;
+    let before = receiver
+        .synthetic_observations()
+        .get("microphone")
+        .ok_or("lost microphone metrics")?
+        .nonzero_frames;
+    sender
+        .set_muted(false)
+        .map_err(|_| "synthetic unmute failed")?;
+    wait_for_audio(
+        receiver,
+        |voice, screen| {
+            voice.enabled
+                && !voice.publisher_muted
+                && voice.nonzero_frames >= before + 10
+                && screen.enabled
+                && !screen.publisher_muted
+        },
+        "unmute did not resume decoded voice in the same room",
+    )
+    .await
+}
+
 async fn exercise(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'static str> {
     let old = settings(sender, 320, 192);
     sender
@@ -139,7 +240,26 @@ async fn exercise(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'static str>
         }
     })
     .await
-    .map_err(|_| "stop did not release remote video, local preview or FFmpeg")
+    .map_err(|_| "stop did not release remote video, local preview or FFmpeg")?;
+
+    exercise_audio(sender, receiver).await?;
+
+    // Hang up with another start pending. Neither stale UI action may
+    // revive publication, even when cancel is delivered twice before close.
+    let pending = settings(sender, 320, 192);
+    sender.cancel();
+    sender.cancel();
+    if !pending.request_cancel.is_cancelled()
+        || sender.capture_requested()
+        || sender.start_video(pending).await.err().as_deref()
+            != Some("Capture request was cancelled.")
+        || sender.set_muted(false).err().as_deref() != Some("Call was cancelled.")
+        || !sender.is_muted()
+        || !capture_children().is_empty()
+    {
+        return Err("late UI action restored media after hangup");
+    }
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]

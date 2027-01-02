@@ -385,7 +385,11 @@ fn retained_metadata_must_match_the_active_release_before_advancing() {
         );
         assert_eq!(fs::read(root.join(MANIFEST)).unwrap(), original);
         assert!(!root.join("releases/1.2.4").exists());
-        assert_eq!(fs::read(retained.join(MANIFEST)).ok().as_deref(), rollback);
+        let manifest = retained.join(MANIFEST);
+        match rollback {
+            Some(data) => assert_eq!(fs::read(manifest).unwrap(), data),
+            None => assert!(!manifest.try_exists().unwrap()),
+        }
     }
 }
 

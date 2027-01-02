@@ -91,92 +91,85 @@ fn run(
     preferences: settings::Preferences,
     mut play: impl FnMut(&Path, f32) -> std::io::Result<Child>,
 ) -> std::io::Result<()> {
-    // create_dir gives this worker exclusive ownership; never overwrite another
-    // process's files or follow a pre-existing temporary path.
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let folder =
-        std::env::temp_dir().join(format!("flint-call-sounds-{}-{stamp}", std::process::id()));
-    std::fs::create_dir(&folder)?;
-    let result = (|| {
-        for (name, data) in [("ring.mp3", RING), ("callend.mp3", END), ("busy.mp3", BUSY)] {
-            std::fs::write(folder.join(name), data)?;
-        }
-        let mut player = None;
-        let mut ringing = false;
-        let mut volume = 100.0;
-        let mut warned = false;
-        loop {
-            match receiver.recv_timeout(Duration::from_millis(25)) {
-                Ok(Event::Sound(sound, gain)) => {
-                    stop(&mut player);
-                    ringing = sound == 1;
-                    volume = gain;
-                    let file = match sound {
-                        1 => Some("ring.mp3"),
-                        2 => Some("callend.mp3"),
-                        3 => Some("busy.mp3"),
+    // Workers in the same process can start in a single clock tick.
+    // Keep each directory alive until its player has stopped.
+    let sounds = tempfile::Builder::new()
+        .prefix("flint-call-sounds-")
+        .tempdir()?;
+    let folder = sounds.path();
+    for (name, data) in [("ring.mp3", RING), ("callend.mp3", END), ("busy.mp3", BUSY)] {
+        std::fs::write(folder.join(name), data)?;
+    }
+    let mut player = None;
+    let mut ringing = false;
+    let mut volume = 100.0;
+    let mut warned = false;
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(25)) {
+            Ok(Event::Sound(sound, gain)) => {
+                stop(&mut player);
+                ringing = sound == 1;
+                volume = gain;
+                let file = match sound {
+                    1 => Some("ring.mp3"),
+                    2 => Some("callend.mp3"),
+                    3 => Some("busy.mp3"),
+                    _ => None,
+                };
+                if let Some(file) = file.filter(|_| volume > 0.0) {
+                    let path = match sound {
+                        1 => settings::selected(&preferences, 1),
+                        3 => settings::selected(&preferences, 2),
                         _ => None,
-                    };
-                    if let Some(file) = file.filter(|_| volume > 0.0) {
-                        let path = match sound {
-                            1 => settings::selected(&preferences, 1),
-                            3 => settings::selected(&preferences, 2),
-                            _ => None,
-                        }
-                        .unwrap_or_else(|| folder.join(file));
-                        match play(&path, volume) {
-                            Ok(child) => player = Some(child),
-                            Err(error) => {
-                                ringing = false;
-                                if !warned {
-                                    eprintln!("Call sound playback failed: {error}");
-                                    warned = true;
-                                }
+                    }
+                    .unwrap_or_else(|| folder.join(file));
+                    match play(&path, volume) {
+                        Ok(child) => player = Some(child),
+                        Err(error) => {
+                            ringing = false;
+                            if !warned {
+                                eprintln!("Call sound playback failed: {error}");
+                                warned = true;
                             }
                         }
                     }
                 }
-                Ok(Event::Volume(gain)) => {
-                    volume = gain.clamp(0.0, 100.0);
-                    if ringing {
-                        stop(&mut player);
-                    }
-                }
-                Ok(Event::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
-            if let Some(child) = player.as_mut() {
-                match child.try_wait() {
-                    Ok(Some(status)) => {
-                        player = None;
-                        if !status.success() {
-                            ringing = false;
-                        }
-                    }
-                    Err(_) => {
-                        stop(&mut player);
+            Ok(Event::Volume(gain)) => {
+                volume = gain.clamp(0.0, 100.0);
+                if ringing {
+                    stop(&mut player);
+                }
+            }
+            Ok(Event::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        if let Some(child) = player.as_mut() {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    player = None;
+                    if !status.success() {
                         ringing = false;
                     }
-                    Ok(None) => {}
                 }
-            }
-            if ringing && volume > 0.0 && player.is_none() {
-                let path =
-                    settings::selected(&preferences, 1).unwrap_or_else(|| folder.join("ring.mp3"));
-                match play(&path, volume) {
-                    Ok(child) => player = Some(child),
-                    Err(_) => ringing = false,
+                Err(_) => {
+                    stop(&mut player);
+                    ringing = false;
                 }
+                Ok(None) => {}
             }
         }
-        stop(&mut player);
-        Ok(())
-    })();
-    let _ = std::fs::remove_dir_all(folder);
-    result
+        if ringing && volume > 0.0 && player.is_none() {
+            let path =
+                settings::selected(&preferences, 1).unwrap_or_else(|| folder.join("ring.mp3"));
+            match play(&path, volume) {
+                Ok(child) => player = Some(child),
+                Err(_) => ringing = false,
+            }
+        }
+    }
+    stop(&mut player);
+    Ok(())
 }
 
 #[cfg(all(test, not(target_os = "android")))]

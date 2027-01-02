@@ -132,7 +132,16 @@ pub fn setup(app: &AppWindow, path: PathBuf) -> Timer {
 fn setup_with_picker(
     app: &AppWindow,
     path: PathBuf,
+    pick_file: impl FnMut() -> Option<PathBuf> + Send + 'static,
+) -> Timer {
+    setup_worker(app, path, pick_file, |_| {})
+}
+
+fn setup_worker(
+    app: &AppWindow,
+    path: PathBuf,
     mut pick_file: impl FnMut() -> Option<PathBuf> + Send + 'static,
+    mut saved: impl FnMut(&Result<(), String>) + 'static,
 ) -> Timer {
     enum Work {
         Choose(u64),
@@ -259,7 +268,12 @@ fn setup_with_picker(
                         Err(error) => ui.set_status(error.into()),
                     }
                 }
-                Event::Saved(Err(error)) => ui.set_status(error.into()),
+                Event::Saved(result) => {
+                    saved(&result);
+                    if let Err(error) = result {
+                        ui.set_status(error.into());
+                    }
+                }
                 _ => {}
             }
         }
@@ -285,7 +299,7 @@ fn setup_with_picker(
 }
 #[cfg(all(test, not(target_os = "android")))]
 #[path = "../tests/support/sidebar_image_callbacks.rs"]
-mod callback_tests;
+pub(crate) mod callback_tests;
 
 #[cfg(test)]
 mod tests {

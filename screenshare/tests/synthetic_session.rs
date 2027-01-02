@@ -187,11 +187,38 @@ async fn exercise_audio(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'stati
         "voice mute did not propagate independently of the shared audio",
     )
     .await?;
-    let before = receiver
-        .synthetic_observations()
-        .get("microphone")
-        .ok_or("lost microphone metrics")?
-        .nonzero_frames;
+    // Let buffered voice drain after the mute event. Count decoded screen
+    // frames instead of sleeping so a stalled transport cannot prove silence.
+    let frames = |source: &str| {
+        receiver
+            .synthetic_observations()
+            .get(source)
+            .map(|state| state.nonzero_frames)
+            .ok_or("lost audio metrics while checking mute")
+    };
+    let draining = frames("screen_audio")?;
+    wait_for_audio(
+        receiver,
+        |voice, screen| voice.publisher_muted && screen.nonzero_frames >= draining + 35,
+        "shared audio stopped during the mute drain",
+    )
+    .await?;
+    let before = frames("microphone")?;
+    let screen_start = frames("screen_audio")?;
+    wait_for_audio(
+        receiver,
+        |voice, screen| {
+            voice.publisher_muted
+                && screen.enabled
+                && !screen.publisher_muted
+                && screen.nonzero_frames >= screen_start + 25
+        },
+        "screen audio stalled during voice silence verification",
+    )
+    .await?;
+    if frames("microphone")? != before {
+        return Err("audible voice frames arrived while muted");
+    }
     sender
         .set_muted(false)
         .map_err(|_| "synthetic unmute failed")?;

@@ -6,6 +6,8 @@ A controlled mutation changed the revision equality guard to allow a newer revis
 
 [Windows CI on 13d62d46](https://github.com/FlintChat/Flint/actions/runs/53225790201/job/164826972299) reported OS error 183 from two parallel sound workers. PID and clock tick could coincide. Each worker now atomically acquires its own temporary directory, held until shutdown. One new case checks that both workers can read their separate bundled files, dropping the first cleans only its files, and the second can still start a different sound. Output is synthetic silence to FFmpeg's null muxer. No host playback or production credentials.
 
+Repeated the stale-snapshot negative control on fa5618ae. In backend.rs, the comparison self.call_revision.load(Ordering::Acquire) == revision was temporarily changed to >= revision. Only the matching snapshot case was run against the mutation. It observed an unexpected event. The file was restored byte-for-byte before running all 14 cases.
+
 ## Test Evidence
 
 ```json
@@ -64,6 +66,27 @@ A controlled mutation changed the revision equality guard to allow a newer revis
       "source": "self-reported",
       "artifact": "https://github.com/FlintChat/Flint/actions/runs/53225790201/job/164826972299",
       "reason": "Parallel sound workers collided during temporary directory creation before this fix."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --features synthetic-media-tests --bin screenshare --jobs 3 -- backend::call_lifecycle_tests::a_stale_snapshot_and_an_unrelated_hangup_cannot_remove_the_latest_offer --exact --test-threads=1",
+      "environment": "MSVC 1.98.0, intentional revision guard mutation, exit 101.",
+      "result": "FAIL",
+      "reason": "Expected failure of the empty event assertion for a stale snapshot. Temporary mutant restored.",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-calls10.md"
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "integration",
+      "command": "cargo +1.98.0 test --locked --manifest-path screenshare/Cargo.toml -p screenshare --features synthetic-media-tests --bin screenshare --jobs 3 -- backend::call_lifecycle_tests:: --test-threads=1",
+      "environment": "MSVC 1.98.0, restored source, 14 passed, exit 0.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-calls10.md"
     }
   ],
   "limitations": [

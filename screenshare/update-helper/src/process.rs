@@ -92,7 +92,12 @@ fn account_identity(uid: u32, claimed_gid: Option<u32>) -> Result<Account> {
         Command::new("/usr/bin/getent").args(["passwd", &uid.to_string()]),
         Duration::from_secs(15),
     )?;
-    let text = std::str::from_utf8(&bytes)
+    parse_account_identity(&bytes, uid, claimed_gid)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_account_identity(bytes: &[u8], uid: u32, claimed_gid: Option<u32>) -> Result<Account> {
+    let text = std::str::from_utf8(bytes)
         .map_err(|_| Error::new("privilege", "Invalid invoking account identity"))?;
     let lines: Vec<_> = text.lines().collect();
     if lines.len() != 1 {
@@ -242,6 +247,13 @@ fn validate_restart_context(context: &orbitchat_update_core::pacman::RestartCont
     {
         return Err(Error::new("context", "Restart context account changed"));
     }
+    validate_session_environment(context)
+}
+
+#[cfg(target_os = "linux")]
+fn validate_session_environment(
+    context: &orbitchat_update_core::pacman::RestartContext,
+) -> Result<()> {
     user_profile(&context.profile)?;
     for (key, value) in &context.environment {
         if !USER_ENVIRONMENT.contains(&key.as_str())
@@ -408,6 +420,15 @@ fn restart_context_from_values(
     Ok(context)
 }
 #[cfg(target_os = "linux")]
+fn parse_delegated_context(bytes: &[u8]) -> Result<orbitchat_update_core::pacman::RestartContext> {
+    if bytes.len() > 16384 {
+        return Err(Error::new("context", "Allowed user context exceeds bound"));
+    }
+    serde_json::from_slice(bytes)
+        .map_err(|_| Error::new("context", "Invalid allowed user context record"))
+}
+
+#[cfg(target_os = "linux")]
 pub fn capture_restart_context(
     pid: u32,
     uid: u32,
@@ -452,11 +473,7 @@ pub fn capture_restart_context(
             ])
             .arg(directory);
         let bytes = output(&mut command, Duration::from_secs(20))?;
-        if bytes.len() > 16384 {
-            return Err(Error::new("context", "Allowed user context exceeds bound"));
-        }
-        serde_json::from_slice(&bytes)
-            .map_err(|_| Error::new("context", "Invalid allowed user context record"))?
+        parse_delegated_context(&bytes)?
     };
     let after = std::fs::metadata(&proc)?;
     if after.uid() != uid
@@ -969,6 +986,36 @@ pub fn wait_owner_ready(
     }
 }
 #[cfg(target_os = "linux")]
+fn validate_user_receipt(
+    bytes: &[u8],
+    pid: u32,
+    nonce: uuid::Uuid,
+    version: &semver::Version,
+    identity: &str,
+    context: &orbitchat_update_core::pacman::RestartContext,
+) -> Result<()> {
+    if bytes.len() > 4096 {
+        return Err(Error::new("startup", "Oversized startup receipt"));
+    }
+    let value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|_| Error::new("startup", "Invalid actual startup receipt"))?;
+    if value["schema"] != 1
+        || value["pid"] != pid
+        || value["nonce"] != nonce.to_string()
+        || value["version"] != version.to_string()
+        || value["update_trust_identity"] != identity
+        || value["user_profile"] != context.profile
+        || value["profile_directory"].as_str() != context.profile_directory.to_str()
+    {
+        return Err(Error::new(
+            "startup",
+            "Actual startup receipt identity mismatch",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
 pub fn start_user_and_confirm(
     context: &orbitchat_update_core::pacman::RestartContext,
     args: &[String],
@@ -1010,24 +1057,7 @@ pub fn start_user_and_confirm(
             }
             if let Ok(bytes) = receive.try_recv() {
                 let bytes = bytes?;
-                if bytes.len() > 4096 {
-                    return Err(Error::new("startup", "Oversized startup receipt"));
-                }
-                let value: serde_json::Value = serde_json::from_slice(&bytes)
-                    .map_err(|_| Error::new("startup", "Invalid actual startup receipt"))?;
-                if value["schema"] != 1
-                    || value["pid"] != child.id()
-                    || value["nonce"] != nonce.to_string()
-                    || value["version"] != version.to_string()
-                    || value["update_trust_identity"] != identity
-                    || value["user_profile"] != context.profile
-                    || value["profile_directory"].as_str() != context.profile_directory.to_str()
-                {
-                    return Err(Error::new(
-                        "startup",
-                        "Actual startup receipt identity mismatch",
-                    ));
-                }
+                validate_user_receipt(&bytes, child.id(), nonce, version, identity, context)?;
                 use std::os::unix::fs::MetadataExt;
                 let metadata = std::fs::metadata(format!("/proc/{}", child.id()))?;
                 if metadata.uid() != context.uid || metadata.gid() != context.gid {
@@ -1150,6 +1180,10 @@ pub fn wait_owner_ready(
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/support/restart_capture.rs"]
 mod restart_capture;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/support/restart_validation.rs"]
+mod restart_validation;
 
 #[cfg(test)]
 mod tests {

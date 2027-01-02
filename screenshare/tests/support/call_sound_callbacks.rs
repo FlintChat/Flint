@@ -34,6 +34,43 @@ fn silent_child(realtime: bool) -> std::io::Result<Child> {
 type Started = (PathBuf, f32);
 
 #[test]
+fn overlapping_workers_keep_independent_bundled_sounds_until_drop() {
+    fn start(app: &crate::AppWindow) -> (Runtime, mpsc::Receiver<PathBuf>) {
+        let (send, events) = mpsc::channel();
+        let runtime = setup_with_player(app, settings::defaults(), move |path, _| {
+            send.send(path.to_owned()).unwrap();
+            silent_child(false)
+        });
+        (runtime, events)
+    }
+
+    let first = window();
+    let second = crate::AppWindow::new().unwrap();
+    let (a, a_files) = start(&first);
+    let (b, b_files) = start(&second);
+    first.invoke_call_sound(2);
+    second.invoke_call_sound(2);
+    let a_end = a_files.recv_timeout(WAIT).unwrap();
+    let b_end = b_files.recv_timeout(WAIT).unwrap();
+    let a_dir = a_end.parent().unwrap();
+    let b_dir = b_end.parent().unwrap();
+    assert_ne!(a_dir, b_dir);
+    for path in [&a_end, &b_end] {
+        assert!(path.ends_with("callend.mp3"));
+        assert!(std::fs::read(path).unwrap() == END);
+    }
+
+    drop(a);
+    assert!(!a_dir.exists());
+    second.invoke_call_sound(3);
+    let busy = b_files.recv_timeout(WAIT).unwrap();
+    assert_eq!(busy, b_dir.join("busy.mp3"));
+    assert!(std::fs::read(&busy).unwrap() == BUSY);
+    drop(b);
+    assert!(!b_dir.exists());
+}
+
+#[test]
 fn dropping_runtime_disconnects_the_worker_even_with_live_ui_senders() {
     let app = window();
     let runtime = setup_with_preferences(&app, settings::defaults());

@@ -2,7 +2,7 @@
 use super::*;
 use libwebrtc::audio_stream::native::NativeAudioStream;
 use serde::Serialize;
-
+use std::time::Instant;
 
 #[derive(Clone, Default, Serialize)]
 pub struct Snapshot {
@@ -50,6 +50,32 @@ impl Snapshot {
             self.nonzero_frames = self.nonzero_frames.saturating_add(1);
         }
     }
+
+    fn diagnostic_fields(
+        &self,
+        previous: &Self,
+        connection: u64,
+        source: TrackSource,
+    ) -> [(&'static str, Diagnostic); 7] {
+        let samples = self.samples.saturating_sub(previous.samples);
+        let energy = (self.energy - previous.energy).max(0.0);
+        let rms = (energy / samples.max(1) as f64).sqrt() as u64;
+        [
+            ("connection", Diagnostic::Count(connection)),
+            ("source", Diagnostic::Code(source_name(source))),
+            (
+                "frames",
+                Diagnostic::Count(self.frames.saturating_sub(previous.frames)),
+            ),
+            (
+                "nonzero_frames",
+                Diagnostic::Count(self.nonzero_frames.saturating_sub(previous.nonzero_frames)),
+            ),
+            ("rms_s16", Diagnostic::Count(rms)),
+            ("enabled", Diagnostic::Bool(self.enabled)),
+            ("publisher_muted", Diagnostic::Bool(self.publisher_muted)),
+        ]
+    }
 }
 
 #[cfg(test)]
@@ -84,6 +110,123 @@ pub(super) fn source_name(source: TrackSource) -> &'static str {
         _ => "other_audio",
     }
 }
+/// The reporting window belongs to a single subscription, even if another
+/// subscription updates the same source's cumulative counters.
+struct AudioLog {
+    logged: Instant,
+    previous: Snapshot,
+}
+
+impl AudioLog {
+    fn new(start: Instant) -> Self {
+        Self {
+            logged: start,
+            previous: Snapshot::default(),
+        }
+    }
+
+    fn report_if_due(
+        &mut self,
+        current: Snapshot,
+        connection: u64,
+        source: TrackSource,
+        now: impl Fn() -> Instant,
+        emit: impl FnOnce(&'static str, &[(&'static str, Diagnostic)]),
+    ) {
+        if now().duration_since(self.logged) >= Duration::from_secs(5) {
+            emit(
+                "media_audio_received",
+                &current.diagnostic_fields(&self.previous, connection, source),
+            );
+            self.previous = current;
+            self.logged = now();
+        }
+    }
+}
+
+/// Retain the output buffer and failure state for one subscribed track.
+struct Playback {
+    source: TrackSource,
+    pcm: Vec<u8>,
+    failed: bool,
+}
+
+enum Delivery {
+    Cancelled,
+    Failed,
+    Played(Vec<i16>),
+}
+
+impl Playback {
+    fn new(source: TrackSource) -> Self {
+        Self {
+            source,
+            pcm: Vec::new(),
+            failed: false,
+        }
+    }
+
+    async fn deliver(
+        &mut self,
+        data: &[i16],
+        gains: (f32, f32),
+        stop: &CancellationToken,
+        error: &Mutex<String>,
+        write: impl AsyncFnOnce(&[u8]) -> std::io::Result<()>,
+    ) -> Delivery {
+        const PLAYBACK_ERROR: &str =
+            "Call playback stopped. Select an available audio output in Settings.";
+        let gain = if self.source == TrackSource::ScreenshareAudio {
+            gains.0
+        } else {
+            gains.1
+        };
+        crate::audio_playback::scale_pcm(data, gain, &mut self.pcm);
+        let written = tokio::select! { biased;
+            _ = stop.cancelled() => return Delivery::Cancelled,
+            result = write(&self.pcm) => result,
+        };
+        if written.is_err() {
+            if !self.failed {
+                *error.lock().unwrap() = PLAYBACK_ERROR.into();
+                self.failed = true;
+            }
+            return Delivery::Failed;
+        }
+        if self.failed {
+            let mut error = error.lock().unwrap();
+            if *error == PLAYBACK_ERROR {
+                error.clear();
+            }
+            self.failed = false;
+        }
+        Delivery::Played(
+            self.pcm
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| i16::from_le_bytes(*b))
+                .collect(),
+        )
+    }
+}
+
+fn subscribe_playback(
+    active: &Mutex<std::collections::HashMap<livekit::id::TrackSid, CancellationToken>>,
+    sid: livekit::id::TrackSid,
+    call: &CancellationToken,
+) -> CancellationToken {
+    let stop = call.child_token();
+    if let Some(previous) = active.lock().unwrap().insert(sid, stop.clone()) {
+        previous.cancel();
+    }
+    stop
+}
+
+#[cfg(test)]
+#[path = "../tests/support/rtc_playback.rs"]
+mod playback_tests;
+
 impl Rtc {
     pub(super) fn monitor_audio(
         self: &Arc<Self>,
@@ -92,15 +235,7 @@ impl Rtc {
         publication: RemoteTrackPublication,
     ) {
         let weak = Arc::downgrade(self);
-        let stop = self.cancel.child_token();
-        if let Some(previous) = self
-            .audio_playback_cancel
-            .lock()
-            .unwrap()
-            .insert(track.sid(), stop.clone())
-        {
-            previous.cancel();
-        }
+        let stop = subscribe_playback(&self.audio_playback_cancel, track.sid(), &self.cancel);
         tokio::spawn(async move {
             if stop.is_cancelled() {
                 return;
@@ -110,11 +245,8 @@ impl Rtc {
             // Synthetic transport tests must never open an output device.
             let synthetic = weak.upgrade().is_none_or(|rtc| rtc.synthetic_mode());
             let mut player = (!synthetic).then(crate::audio_playback::Player::new);
-            const PLAYBACK_ERROR: &str = "Call playback stopped. Select an available audio output in Settings.";
-            let mut failed = false;
-            let mut pcm = Vec::new();
-            let mut logged = std::time::Instant::now();
-            let mut previous = Snapshot::default();
+            let mut playback = Playback::new(source);
+            let mut log = AudioLog::new(Instant::now());
             loop {
                 let frame = tokio::select! {biased;
                     _=stop.cancelled()=>break,
@@ -126,36 +258,15 @@ impl Rtc {
                 }
                 if let Some(player) = player.as_mut() {
                     let gains = *rtc.receive_gains.lock().unwrap();
-                    let gain = if source == TrackSource::ScreenshareAudio {
-                        gains.0
-                    } else {
-                        gains.1
+                    let write = async |pcm: &[u8]| player.write(pcm).await;
+                    let reference = match playback
+                        .deliver(&frame.data, gains, &stop, &rtc.error, write)
+                        .await
+                    {
+                        Delivery::Cancelled => break,
+                        Delivery::Failed => continue,
+                        Delivery::Played(reference) => reference,
                     };
-                    crate::audio_playback::scale_pcm(&frame.data, gain, &mut pcm);
-                    let written = tokio::select! { biased;
-                        _ = stop.cancelled() => break,
-                        result = player.write(&pcm) => result,
-                    };
-                    if written.is_err() {
-                        if !failed {
-                            *rtc.error.lock().unwrap() = PLAYBACK_ERROR.into();
-                            failed = true;
-                        }
-                        continue;
-                    }
-                    if failed {
-                        let mut error = rtc.error.lock().unwrap();
-                        if *error == PLAYBACK_ERROR {
-                            error.clear();
-                        }
-                        failed = false;
-                    }
-                    let reference: Vec<_> = pcm
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|b| i16::from_le_bytes(*b))
-                        .collect();
                     if let Some(microphone) = rtc.raw_microphone.lock().unwrap().as_ref() {
                         microphone.playback_reference(&track.sid().to_string(), &reference);
                     }
@@ -171,35 +282,7 @@ impl Rtc {
                     );
                     current.clone()
                 };
-                if logged.elapsed() >= Duration::from_secs(5) {
-                    let samples = current.samples.saturating_sub(previous.samples);
-                    let energy = (current.energy - previous.energy).max(0.0);
-                    let rms = (energy / samples.max(1) as f64).sqrt() as u64;
-                    record(
-                        "media_audio_received",
-                        &[
-                            ("connection", Diagnostic::Count(rtc.connection)),
-                            ("source", Diagnostic::Code(source_name(source))),
-                            (
-                                "frames",
-                                Diagnostic::Count(current.frames.saturating_sub(previous.frames)),
-                            ),
-                            (
-                                "nonzero_frames",
-                                Diagnostic::Count(
-                                    current
-                                        .nonzero_frames
-                                        .saturating_sub(previous.nonzero_frames),
-                                ),
-                            ),
-                            ("rms_s16", Diagnostic::Count(rms)),
-                            ("enabled", Diagnostic::Bool(current.enabled)),
-                            ("publisher_muted", Diagnostic::Bool(current.publisher_muted)),
-                        ],
-                    );
-                    previous = current;
-                    logged = std::time::Instant::now();
-                }
+                log.report_if_due(current, rtc.connection, source, Instant::now, record);
             }
             stream.close();
         });

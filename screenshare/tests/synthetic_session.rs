@@ -147,9 +147,15 @@ async fn exercise_audio(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'stati
     )
     .await?;
     receiver.set_receive_volumes(0.0, 1.0);
+    // A buffered frame from before the gate change cannot prove recovery.
+    let before = receiver
+        .synthetic_observations()
+        .get("microphone")
+        .ok_or("lost microphone metrics")?
+        .nonzero_frames;
     wait_for_audio(
         receiver,
-        |voice, screen| voice.enabled && voice.nonzero_frames >= 5 && !screen.enabled,
+        |voice, screen| voice.enabled && voice.nonzero_frames >= before + 5 && !screen.enabled,
         "switching local audio preferences did not restore voice",
     )
     .await?;
@@ -158,7 +164,13 @@ async fn exercise_audio(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'stati
     sender
         .set_muted(true)
         .map_err(|_| "synthetic mute failed")?;
+    if !sender.is_muted() {
+        return Err("sender still active after mute");
+    }
     sender.set_muted(true).map_err(|_| "repeated mute failed")?;
+    if !sender.is_muted() {
+        return Err("repeated mute changed the sender state");
+    }
     let before = receiver
         .synthetic_observations()
         .get("screen_audio")
@@ -183,6 +195,9 @@ async fn exercise_audio(sender: &Arc<Rtc>, receiver: &Rtc) -> Result<(), &'stati
     sender
         .set_muted(false)
         .map_err(|_| "synthetic unmute failed")?;
+    if sender.is_muted() {
+        return Err("sender still muted after unmute");
+    }
     wait_for_audio(
         receiver,
         |voice, screen| {

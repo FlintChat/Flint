@@ -4,6 +4,8 @@ Twenty new Compose tests exercise recording lifecycle, abandonment and pause, at
 
 Against the matching debug report at 073ac158 (artifact 18459789983), the focused run hit 73 previously missed ChatScreen.kt lines and 38 OtherScreens.kt lines. Positive differences in covered conditions per line were at least 32 and 24 respectively. These counts are local comparisons. CI never combines reports from distinct revisions.
 
+Independent review added an explicit retry of the microphone test, with two distinct read cycles on the private Robolectric source. An initial assertion did not pump Compose before observing the counter and timed out. The final test waits on visible state and verifies the counts as well as no new permission prompt.
+
 ## Test Evidence
 
 ```json
@@ -41,6 +43,16 @@ Against the matching debug report at 073ac158 (artifact 18459789983), the focuse
       "source": "self-reported",
       "artifact": "none before PR creation",
       "reason": "The local environment is Windows. See the attached hosted checks for Linux execution."
+    },
+    {
+      "platform": "Windows",
+      "kind": "automated",
+      "area": "client",
+      "command": ".\\gradlew.bat --no-daemon --max-workers=2 --console=plain --offline :compose:app:testDebugUnitTest --tests dev.flint.SettingsScreenInteractionTest :compose:app:jacocoDebugUnitTestReport",
+      "environment": "Windows Robolectric, 9 passed after review, no skips, exit 0.",
+      "result": "PASS",
+      "source": "self-reported",
+      "artifact": "docs/audits/coverage-android12.md"
     }
   ],
   "limitations": [

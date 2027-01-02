@@ -31,6 +31,9 @@ pub mod profile;
 #[cfg(test)]
 #[path = "../tests/support/profile_interactions.rs"]
 mod profile_interactions;
+#[cfg(test)]
+#[path = "../tests/support/profile_image_callbacks.rs"]
+mod profile_image_tests;
 mod profile_lock;
 mod startup;
 #[cfg(windows)]

@@ -762,3 +762,7 @@ mod tests {
 #[cfg(test)]
 #[path = "../tests/support/updates_controller.rs"]
 mod controller_tests;
+
+#[cfg(test)]
+#[path = "../tests/support/updates_io.rs"]
+mod io_tests;

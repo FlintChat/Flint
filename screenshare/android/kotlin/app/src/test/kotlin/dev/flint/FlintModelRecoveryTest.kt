@@ -310,8 +310,12 @@ class FlintModelRecoveryTest {
         model.open(video)
         assertEquals(MediaFile(video), model.state.value.media)
         assertTrue(downloads.isEmpty())
+        val scope = model.viewModelScope.coroutineContext.job
+        val existing = scope.children.toSet()
         model.saveMedia(Uri.fromFile(destination))
-        val saved = model.state.first { it.notice.isNotEmpty() }
+        // The success notice precedes deletion in the export job's non-cancellable IO cleanup.
+        scope.children.single { it !in existing }.join()
+        val saved = model.state.value
         assertEquals("Attachment saved.", saved.notice)
         assertEquals(MediaFile(video), saved.media)
         assertArrayEquals(data, destination.readBytes())
